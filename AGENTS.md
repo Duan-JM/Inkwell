@@ -28,6 +28,12 @@ make package
 
 - Edit files under `skills/`, then run `make regenerate`.
 - Keep adaptive decisions in skills and deterministic checks in scripts.
+- For `pptx`, keep native PPTX, standalone HTML, PDF via WeasyPrint, and Marp
+  Markdown/CSS as coequal rendering paths fed by the same style tokens and
+  semantic layout model.
+- Raw user `.pptx` templates may drive native PPTX directly. For HTML, PDF, and
+  Marp, require an explicit Inkwell manifest or built-in style; never pretend to
+  extract a faithful web theme from arbitrary PowerPoint masters.
 - Every skill description must state both its trigger and its exclusion boundary.
 - Keep `skills/RESOLVER.md` synchronized with skill names and routing.
 - `draft` defines the artifact contract; production skills must honor it or state

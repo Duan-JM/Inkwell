@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -142,31 +141,37 @@ def write_generated() -> None:
 
 
 def check_generated() -> int:
-    with tempfile.TemporaryDirectory(prefix="inkwell-metadata-") as temp:
-        expected = generated_files(Path(temp))
-        mismatches: list[str] = []
-        expected_relatives = {
-            temp_path.relative_to(temp) for temp_path in expected
-        }
-        for temp_path, content in expected.items():
-            relative = temp_path.relative_to(temp)
-            actual_path = ROOT / relative
-            if not actual_path.is_file():
-                mismatches.append(f"missing {relative}")
-            elif actual_path.read_text(encoding="utf-8") != content:
-                mismatches.append(f"stale {relative}")
-        plugin_root = ROOT / "plugins" / PLUGIN_NAME
-        if plugin_root.exists():
-            for actual_path in plugin_root.rglob("*"):
-                if actual_path.is_file():
-                    relative = actual_path.relative_to(ROOT)
-                    if relative not in expected_relatives:
-                        mismatches.append(f"unexpected {relative}")
-        if mismatches:
-            for mismatch in mismatches:
-                print(f"ERROR: {mismatch}")
-            print("Run: make regenerate")
-            return 1
+    expected_root = Path("__inkwell_expected__")
+    expected = generated_files(expected_root)
+    mismatches: list[str] = []
+    expected_relatives = {
+        expected_path.relative_to(expected_root) for expected_path in expected
+    }
+    for expected_path, content in expected.items():
+        relative = expected_path.relative_to(expected_root)
+        actual_path = ROOT / relative
+        if not actual_path.is_file():
+            mismatches.append(f"missing {relative}")
+        elif actual_path.read_text(encoding="utf-8") != content:
+            mismatches.append(f"stale {relative}")
+    plugin_root = ROOT / "plugins" / PLUGIN_NAME
+    if plugin_root.exists():
+        for actual_path in plugin_root.rglob("*"):
+            if actual_path.is_file():
+                if (
+                    "__pycache__" in actual_path.parts
+                    or actual_path.suffix in {".pyc", ".pyo"}
+                    or actual_path.name == ".DS_Store"
+                ):
+                    continue
+                relative = actual_path.relative_to(ROOT)
+                if relative not in expected_relatives:
+                    mismatches.append(f"unexpected {relative}")
+    if mismatches:
+        for mismatch in mismatches:
+            print(f"ERROR: {mismatch}")
+        print("Run: make regenerate")
+        return 1
     print("OK: generated metadata is current")
     return 0
 

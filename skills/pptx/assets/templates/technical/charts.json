@@ -1,0 +1,27 @@
+{
+  "version": "1.0",
+  "palette": [
+    "#65D6FF",
+    "#B794F4",
+    "#68D391",
+    "#F6AD55",
+    "#A9B4C7"
+  ],
+  "axis": {
+    "text": "#A9B4C7",
+    "grid": "#2D3A58"
+  },
+  "labels": {
+    "text": "#F3F6FB",
+    "font_size": 10
+  },
+  "bar": {
+    "gap_width": 58
+  },
+  "line": {
+    "width_pt": 2.5
+  },
+  "donut": {
+    "hole_size": 58
+  }
+}

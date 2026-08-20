@@ -1,0 +1,42 @@
+{
+  "name": "business",
+  "display_name": "Business",
+  "description": "Light professional sans style with clean surfaces, clear hierarchy, and restrained blue accents.",
+  "version": "1.0",
+  "slide": {
+    "aspect_ratio": "16:9",
+    "width_in": 13.333,
+    "height_in": 7.5,
+    "margin_in": 0.58
+  },
+  "colors": {
+    "background": "#FFFFFF",
+    "surface": "#F4F7FA",
+    "surface_alt": "#E8EEF5",
+    "text": "#17202A",
+    "muted": "#5E6B78",
+    "accent": "#1F66D1",
+    "accent_alt": "#19A0A3",
+    "rule": "#D6DEE8",
+    "inverse_text": "#FFFFFF"
+  },
+  "fonts": {
+    "heading": "Aptos Display",
+    "body": "Aptos",
+    "mono": "Menlo"
+  },
+  "type_scale": {
+    "eyebrow": 11,
+    "title": 40,
+    "section_title": 46,
+    "subtitle": 21,
+    "body": 17,
+    "small": 10,
+    "metric": 32,
+    "quote": 30
+  },
+  "footer": {
+    "enabled_by_default": false,
+    "height_in": 0.28
+  }
+}

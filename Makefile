@@ -10,7 +10,8 @@ verify-generated:
 
 verify-scripts:
 	git diff --check
-	python3 -m py_compile scripts/*.py
+	python3 -m py_compile scripts/*.py skills/pptx/scripts/pptx.py skills/pptx/scripts/inkwell_pptx/*.py
+	python3 -m unittest discover -s tests
 	bash -n scripts/*.sh
 
 regenerate:
