@@ -1,0 +1,38 @@
+{
+  "name": "inkwell",
+  "version": "0.1.0",
+  "description": "Document workflow skills for drafting, PowerPoint, Word, review, and diagnosis.",
+  "author": {
+    "name": "Duan-JM",
+    "url": "https://github.com/Duan-JM"
+  },
+  "homepage": "https://github.com/Duan-JM/Inkwell",
+  "repository": "https://github.com/Duan-JM/Inkwell",
+  "license": "Apache-2.0",
+  "keywords": [
+    "codex",
+    "skills",
+    "documents",
+    "pptx",
+    "docx"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Inkwell",
+    "shortDescription": "Create and inspect editable documents",
+    "longDescription": "Inkwell turns rough requirements into editable PowerPoint and Word deliverables, then checks or diagnoses the result.",
+    "developerName": "Duan-JM",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/Duan-JM/Inkwell",
+    "defaultPrompt": [
+      "Turn these notes into a document brief",
+      "Build an editable PowerPoint from this brief",
+      "Check this document against its requirements"
+    ],
+    "brandColor": "#24415A"
+  }
+}

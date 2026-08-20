@@ -1,0 +1,19 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "inkwell",
+  "description": "Document workflow skills for drafting, PowerPoint, Word, review, and diagnosis.",
+  "owner": {
+    "name": "Duan-JM",
+    "url": "https://github.com/Duan-JM"
+  },
+  "plugins": [
+    {
+      "name": "inkwell",
+      "source": "./plugins/inkwell",
+      "description": "Document workflow skills for drafting, PowerPoint, Word, review, and diagnosis.",
+      "version": "0.1.0",
+      "category": "documents",
+      "homepage": "https://github.com/Duan-JM/Inkwell"
+    }
+  ]
+}

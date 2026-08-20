@@ -1,0 +1,13 @@
+{
+  "name": "inkwell",
+  "version": "0.1.0",
+  "description": "Document workflow skills for drafting, PowerPoint, Word, review, and diagnosis.",
+  "author": {
+    "name": "Duan-JM",
+    "url": "https://github.com/Duan-JM"
+  },
+  "homepage": "https://github.com/Duan-JM/Inkwell",
+  "repository": "https://github.com/Duan-JM/Inkwell",
+  "license": "Apache-2.0",
+  "skills": "./skills/"
+}
