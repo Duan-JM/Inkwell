@@ -13,7 +13,9 @@ from .pptxlib import require_python_pptx
 
 
 SKILL_DIR = Path(__file__).resolve().parents[2]
-ASSETS_DIR = SKILL_DIR / "assets" / "templates"
+STYLE_DIR = SKILL_DIR / "assets" / "style"
+# Backward-compatible import for callers that used the old registry constant.
+ASSETS_DIR = STYLE_DIR
 DEFAULT_USER_BASE_STYLE = "business"
 
 
@@ -31,6 +33,7 @@ class TemplatePackage:
     layouts: dict[str, Any]
     catalog: tuple[dict[str, Any], ...] = ()
     source_dir: Path | None = None
+    source_template: Path | None = None
     base_pptx: Path | None = None
     manifest_path: Path | None = None
     sidecar_path: Path | None = None
@@ -54,10 +57,10 @@ class TemplatePackage:
 
 
 def builtin_template_names() -> tuple[str, ...]:
-    if not ASSETS_DIR.exists():
+    if not STYLE_DIR.exists():
         return ()
     return tuple(
-        sorted(path.name for path in ASSETS_DIR.iterdir() if path.is_dir())
+        sorted(path.name for path in STYLE_DIR.iterdir() if path.is_dir())
     )
 
 
@@ -73,6 +76,7 @@ def list_templates() -> list[dict[str, Any]]:
                 "roles": list(package.layouts.get("roles", {}).keys()),
                 "formats": ["pptx", "html", "pdf", "marp"],
                 "visual_templates": list(package.catalog),
+                "source_templates": _list_source_templates(package.source_dir),
             }
         )
     return templates
@@ -84,7 +88,9 @@ def load_builtin_template(name: str) -> TemplatePackage:
             f"unknown template style {name!r}; available styles: "
             f"{', '.join(builtin_template_names())}"
         )
-    directory = ASSETS_DIR / name
+    directory = STYLE_DIR / name
+    if (directory / "manifest.json").is_file():
+        return _load_html_native_template(directory, kind="builtin")
     style = _read_json(directory / "style.json")
     elements = _read_json(directory / "elements.json")
     charts = _read_json(directory / "charts.json")
@@ -150,6 +156,7 @@ def resolve_template(
         name=name,
         kind="manifest",
         source_dir=package.source_dir,
+        source_template=package.source_template,
         base_pptx=None,
         style=package.style,
         elements=package.elements,
@@ -182,6 +189,7 @@ def apply_manifest(
         name=str(manifest.get("name", package.name)),
         kind=package.kind,
         source_dir=package.source_dir,
+        source_template=package.source_template,
         base_pptx=package.base_pptx,
         manifest_path=manifest_path or package.manifest_path,
         sidecar_path=package.sidecar_path,
@@ -374,6 +382,8 @@ def deep_merge(base: Any, override: Any) -> Any:
 
 
 def _load_directory_template(path: Path) -> TemplatePackage:
+    if (path / "manifest.json").is_file():
+        return _load_html_native_template(path, kind="directory")
     style = _read_json(path / "style.json")
     elements = _read_json(path / "elements.json")
     charts = _read_json(path / "charts.json")
@@ -392,6 +402,119 @@ def _load_directory_template(path: Path) -> TemplatePackage:
         layouts=layouts,
         catalog=catalog,
     )
+
+
+def _load_html_native_template(path: Path, kind: str) -> TemplatePackage:
+    manifest_path = path / "manifest.json"
+    manifest = _read_json(manifest_path)
+    name = str(manifest.get("name", path.name))
+    template_value = manifest.get("template")
+    if not isinstance(template_value, str) or not template_value:
+        raise TemplateError(f"{manifest_path} requires a template path")
+    source_template = (path / template_value).resolve()
+    if not source_template.is_relative_to(path.resolve()):
+        raise TemplateError(f"{manifest_path} template must stay inside the style directory")
+    if not source_template.is_file() or source_template.suffix.lower() != ".html":
+        raise TemplateError(f"{manifest_path} template is missing: {source_template}")
+
+    roles_value = manifest.get("roles")
+    if not isinstance(roles_value, list) or not all(
+        isinstance(role, str) for role in roles_value
+    ):
+        raise TemplateError(f"{manifest_path} roles must be an array of strings")
+    missing = [role for role in ROLES if role not in roles_value]
+    if missing:
+        raise TemplateError(f"{manifest_path} missing roles: {', '.join(missing)}")
+
+    source = source_template.read_text(encoding="utf-8")
+    style, charts = _derive_html_style(source, manifest, source_template)
+    catalog = _load_catalog(path)
+    _validate_catalog(name, path, catalog)
+    return TemplatePackage(
+        name=name,
+        kind=kind,
+        source_dir=path,
+        source_template=source_template,
+        manifest_path=manifest_path,
+        manifest=manifest,
+        style=style,
+        elements={},
+        charts=charts,
+        layouts={
+            "layout_model": "flow",
+            "roles": {role: {"flow": role} for role in roles_value},
+        },
+        catalog=catalog,
+    )
+
+
+def _derive_html_style(
+    source: str,
+    manifest: dict[str, Any],
+    source_template: Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    variables = {
+        name: value.strip()
+        for name, value in re.findall(r"--([a-z0-9-]+)\s*:\s*([^;]+);", source)
+    }
+    page_match = re.search(
+        r"@page\s*\{[^}]*\bsize:\s*([0-9.]+)(mm|in)\s+([0-9.]+)(mm|in)",
+        source,
+        re.DOTALL | re.IGNORECASE,
+    )
+    if not page_match:
+        raise TemplateError(f"{source_template} must define a two-dimensional @page size")
+
+    def inches(value: str, unit: str) -> float:
+        amount = float(value)
+        return amount / 25.4 if unit.lower() == "mm" else amount
+
+    def variable(name: str, fallback: str) -> str:
+        return variables.get(name, fallback)
+
+    def font_name(name: str, fallback: str) -> str:
+        value = variable(name, fallback)
+        reference = re.fullmatch(r"var\(--([a-z0-9-]+)\)", value)
+        if reference:
+            value = variable(reference.group(1), fallback)
+        quoted = re.search(r'["\']([^"\']+)["\']', value)
+        return quoted.group(1) if quoted else value.split(",", 1)[0].strip()
+
+    colors = {
+        "background": variable("parchment", "#F5F4ED"),
+        "surface": variable("ivory", "#FAF9F5"),
+        "surface_alt": variable("brand-tint", "#EEF2F7"),
+        "text": variable("near-black", "#141413"),
+        "muted": variable("stone", "#6B6A64"),
+        "accent": variable("brand", "#1B365D"),
+        "accent_alt": variable("olive", "#504E49"),
+        "rule": variable("border-soft", "#E5E3D8"),
+        "inverse_text": variable("ivory", "#FAF9F5"),
+    }
+    palette = [
+        variables[key]
+        for key in sorted(variables)
+        if re.fullmatch(r"chart-[1-9][0-9]*", key)
+    ]
+    style = {
+        "name": manifest.get("name"),
+        "display_name": manifest.get("display_name", manifest.get("name")),
+        "description": manifest.get("description", ""),
+        "version": manifest.get("version", "1.0"),
+        "slide": {
+            "aspect_ratio": manifest.get("aspect_ratio", "16:9"),
+            "width_in": inches(page_match.group(1), page_match.group(2)),
+            "height_in": inches(page_match.group(3), page_match.group(4)),
+        },
+        "colors": colors,
+        "fonts": {
+            "heading": font_name("serif", "Georgia"),
+            "body": font_name("sans", "Georgia"),
+            "mono": font_name("mono", "Menlo"),
+        },
+        "attribution": manifest.get("attribution", {}),
+    }
+    return style, {"palette": palette or [colors["accent"], colors["accent_alt"]]}
 
 
 def _validate_package(
@@ -436,6 +559,19 @@ def _load_catalog(directory: Path) -> tuple[dict[str, Any], ...]:
     return tuple(entries)
 
 
+def _list_source_templates(directory: Path | None) -> list[str]:
+    if directory is None:
+        return []
+    template_dir = directory / "templates"
+    if not template_dir.is_dir():
+        return []
+    return sorted(
+        str(path.relative_to(directory))
+        for path in template_dir.glob("*.html")
+        if path.is_file()
+    )
+
+
 def _validate_catalog(
     name: str,
     directory: Path,
@@ -444,25 +580,30 @@ def _validate_catalog(
     seen: set[str] = set()
     for index, entry in enumerate(catalog, start=1):
         entry_id = entry.get("id")
+        diagram = entry.get("diagram")
         component = entry.get("component")
         if not isinstance(entry_id, str) or not entry_id:
             raise TemplateError(f"{name} catalog entry {index} requires id")
         if entry_id in seen:
             raise TemplateError(f"{name} catalog has duplicate id {entry_id!r}")
         seen.add(entry_id)
-        if not isinstance(component, str) or not component:
+        if diagram is not None and (not isinstance(diagram, str) or not diagram):
             raise TemplateError(
-                f"{name} catalog entry {entry_id!r} requires component"
+                f"{name} catalog entry {entry_id!r} diagram must be a filename"
             )
-        component_path = (directory / "components" / component).resolve()
-        component_dir = (directory / "components").resolve()
-        if not component_path.is_relative_to(component_dir):
+        if diagram is None and (not isinstance(component, str) or not component):
             raise TemplateError(
-                f"{name} catalog component must stay in components/"
+                f"{name} catalog entry {entry_id!r} requires diagram or component"
             )
-        if not component_path.is_file():
+        asset_dir = (directory / ("diagrams" if diagram is not None else "components")).resolve()
+        asset_path = (asset_dir / str(diagram or component)).resolve()
+        if not asset_path.is_relative_to(asset_dir):
             raise TemplateError(
-                f"{name} catalog component is missing: {component_path}"
+                f"{name} catalog asset must stay in {asset_dir.name}/"
+            )
+        if not asset_path.is_file():
+            raise TemplateError(
+                f"{name} catalog asset is missing: {asset_path}"
             )
 
 

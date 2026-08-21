@@ -1,13 +1,22 @@
 # Kami Acknowledgement
 
-The built-in `kami` preset is an Inkwell reimplementation inspired by
+The built-in `kami` style integrates selected assets and guidance from
 [tw93/Kami](https://github.com/tw93/Kami). Special thanks to
 [@tw93](https://github.com/tw93) for publishing Kami's restrained editorial
 design system and slide-production guidance.
 
-Inkwell adapts the visual principles to its own canonical HTML -> WeasyPrint PDF
--> raster PPTX workflow. It does not redistribute Kami font binaries, showcase
-assets, example copy, or renderer source.
+The imported source is pinned to commit
+`8bf6f46f74b5b640fa5612736a5cd24c724b7eca`. Inkwell carries the Chinese
+`slides-weasy.html` template as `assets/style/kami/templates/slide.html`, the
+diagram templates, the Kami logo, the redistributable JetBrains Mono webfont,
+and the general references used by slide authoring. It does not import resume
+or other document templates, demos, showcase assets, renderer scripts, or
+commercial CJK font binaries. TsangerJinKai remains a local/CDN fallback in the
+upstream template rather than a redistributed file.
+
+Inkwell applies these sources to its canonical HTML -> WeasyPrint PDF -> raster
+PPTX workflow. Inkwell's flow-layout, evidence-slot, and full-size visual review
+rules remain authoritative.
 
 Kami is licensed under the MIT License:
 

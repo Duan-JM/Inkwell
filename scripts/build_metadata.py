@@ -16,7 +16,7 @@ def json_text(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
 
 
-def generated_files(root: Path) -> dict[Path, str]:
+def generated_files(root: Path) -> dict[Path, str | bytes]:
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     description = (
         "Document workflow skills for drafting, PowerPoint, Word, review, "
@@ -128,16 +128,21 @@ def generated_files(root: Path) -> dict[Path, str]:
         if "__pycache__" in source.parts or source.suffix in {".pyc", ".pyo"}:
             continue
         relative = source.relative_to(ROOT)
-        files[root / "plugins/inkwell" / relative] = source.read_text(
-            encoding="utf-8"
-        )
+        try:
+            content: str | bytes = source.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            content = source.read_bytes()
+        files[root / "plugins/inkwell" / relative] = content
     return files
 
 
 def write_generated() -> None:
     for path, content in generated_files(ROOT).items():
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content, encoding="utf-8")
 
 
 def check_generated() -> int:
@@ -152,6 +157,9 @@ def check_generated() -> int:
         actual_path = ROOT / relative
         if not actual_path.is_file():
             mismatches.append(f"missing {relative}")
+        elif isinstance(content, bytes):
+            if actual_path.read_bytes() != content:
+                mismatches.append(f"stale {relative}")
         elif actual_path.read_text(encoding="utf-8") != content:
             mismatches.append(f"stale {relative}")
     plugin_root = ROOT / "plugins" / PLUGIN_NAME

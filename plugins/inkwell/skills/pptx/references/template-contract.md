@@ -37,35 +37,41 @@ Each image may define `kind` (`screenshot`, `photo`, `document`, or `logo`),
 documents, and logos default to `contain`; photos default to `cover`. More than
 three panels are rejected so dense evidence must be split across slides.
 
-## Template package schema
+## HTML-native style package schema
 
-A built-in or user template package is a directory containing:
+New built-in or user styles use one canonical HTML visual definition:
 
 ```text
-<template>/
-├── style.json
-├── elements.json
-├── charts.json
-├── layouts.json
+assets/style/<style>/
+├── manifest.json
 ├── catalog.json
-└── components/
-    └── <visual-id>.html
+├── diagrams/
+│   └── <visual-id>.html
+├── fonts/
+├── images/
+└── templates/
+    └── <deck-template>.html
 ```
 
 | File | Purpose |
 |---|---|
-| `style.json` | Slide size, colors, fonts, type scale, footer defaults |
-| `elements.json` | HTML text and shape primitives keyed to style tokens |
-| `charts.json` | SVG chart palette, axes, labels, and chart defaults |
-| `layouts.json` | Role-to-flow-layout mapping for semantic slide structures |
-| `catalog.json` | Optional AI-selectable visual IDs, communication jobs, data kinds, component files, and complexity limits |
-| `components/*.html` | Optional semantic `<template>` references with slot markers; runtime output is generated from structured data |
+| `manifest.json` | Style identity, canonical template path, supported semantic roles, version, and attribution |
+| `catalog.json` | Optional AI-selectable visual IDs, communication jobs, data kinds, diagram files, and complexity limits |
+| `diagrams/*.html` | Standalone editable diagram templates; runtime output is generated from structured brief data rather than parsing these files |
+| `fonts/` | Redistributable local fonts used by this style; restricted fonts remain documented fallbacks rather than bundled binaries |
+| `images/` | Style-owned logos and other reusable image assets |
+| `templates/*.html` | Canonical editable deck and its complete CSS; Kami intentionally ships only `slide.html` |
 
-`layouts.json` uses `layout_model: "flow"` and maps each role to a reusable flow
-such as `cover-stack`, `content-grid`, or `media-stack`. Variable content must
-remain in document flow. Fixed normalized regions are not part of the current
-contract because they clip variable text and silently shrink screenshot
-evidence.
+The generic renderer reads the `<style>` block directly from the canonical
+template and emits semantic slide markup for the roles declared by
+`manifest.json`. Colors, fonts, type scale, components, charts, and layout CSS
+must not be repeated in JSON. Variable content remains in document flow; fixed
+normalized regions are forbidden because they clip variable text and silently
+shrink screenshot evidence.
+
+`business`, `editorial`, and `technical` still use the legacy four-file JSON
+adapter for compatibility. Do not copy that structure when adding a new style;
+migrate those styles separately when canonical HTML templates exist.
 
 For diagram slides, use `role: visual` and provide:
 
@@ -98,10 +104,12 @@ Template resolution merges sources in this order, with later sources winning:
 3. Explicit `--template-manifest PATH`.
 4. Brief-level footer settings.
 
-Built-in styles (`editorial`, `business`, `kami`, `technical`) and template
-directories can drive the canonical HTML directly. The `kami` preset is an
-Inkwell reimplementation inspired by `tw93/Kami`; its acknowledgement and MIT
-notice live in `kami-acknowledgement.md`. A raw `.pptx` cannot: Inkwell does not
+Built-in styles (`editorial`, `business`, `kami`, `technical`) and style
+directories can drive the canonical HTML directly. Kami is the first
+HTML-native package; its `slide.html` is the only visual source of truth. The
+`kami` preset is an
+Inkwell integration of `tw93/Kami`; its acknowledgement, source revision, and
+MIT notice live in `kami-acknowledgement.md`. A raw `.pptx` cannot: Inkwell does not
 extract HTML styles from PowerPoint masters. A `.pptx` path is accepted only
 with a sidecar or explicit manifest containing a built-in `base_style` or
 sufficient explicit style and layout tokens. The PowerPoint file itself is

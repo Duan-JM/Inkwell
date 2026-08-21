@@ -43,8 +43,10 @@ If a consequential item is missing, hand off to `draft`.
   chart palette, and reusable components.
 - Resolve templates through `brief.json -> style/template resolver -> canonical
   HTML design -> requested distribution output`.
-- Do not duplicate per-style renderer logic. Built-in styles live as JSON
-  packages under `assets/templates/<style>/`.
+- Do not duplicate per-style renderer logic. New built-in styles are
+  HTML-native packages under `assets/style/<style>/`: `manifest.json` points to
+  the canonical HTML template, whose CSS is consumed directly by the generic
+  renderer. The older JSON adapter remains only for legacy built-ins.
 - Use one dominant idea per slide and a visible reading order.
 - Keep variable text in flex, grid, or normal document flow. Absolute positioning
   is reserved for non-variable decoration; never put titles, body copy, metrics,
@@ -89,12 +91,15 @@ with `base_style` or sufficient explicit HTML style/layout tokens, but the
 PowerPoint master and layouts are not used. Prefer a template directory for new
 custom styles.
 
-The `kami` preset adapts the restrained editorial principles published by
+The `kami` style integrates the restrained editorial system published by
 [`tw93/Kami`](https://github.com/tw93/Kami). See
 `references/kami-acknowledgement.md` for the special thanks and MIT notice.
-It also exposes an AI-selectable HTML visual catalog in
-`assets/templates/kami/catalog.json`. Select by communication job rather than
-appearance:
+Its source asset is `assets/style/kami/templates/slide.html`; use that file as
+the canonical starting point and the renderer's only Kami visual definition,
+then keep variable content in flow and export the approved rendering through
+Inkwell. The style also
+exposes an AI-selectable diagram catalog in `assets/style/kami/catalog.json`.
+Select by communication job rather than appearance:
 
 | Communication job | Template |
 |---|---|
@@ -109,6 +114,13 @@ Use `role: visual` with structured `visual.items` and `visual.connections` for
 diagram templates. Use `role: chart` with structured `chart` data for chart
 templates. Keep ordinary diagrams near nine nodes; use `architecture-board`
 only when grouped density is itself the point.
+
+Before authoring a Kami deck, read the relevant upstream-derived references in
+`references/kami/`: `writing.md` and the Slides section of `anti-patterns.md`
+for every deck; the Deck Recipe in `design.md` when changing layout; and
+`diagrams.md` plus `mermaid.md` when a visual is required. Apply
+`brand-profile.md` only when the user has supplied a Kami brand profile.
+Inkwell's artifact and verification contracts override upstream build commands.
 
 ## Commands
 

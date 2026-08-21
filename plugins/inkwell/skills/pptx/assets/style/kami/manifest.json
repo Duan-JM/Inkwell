@@ -1,0 +1,28 @@
+{
+  "name": "kami",
+  "display_name": "Kami",
+  "description": "Kami editorial style with parchment surfaces, ink-blue restraint, serif-led hierarchy, and quiet evidence framing.",
+  "version": "1.0",
+  "template": "templates/slide.html",
+  "aspect_ratio": "16:9",
+  "roles": [
+    "cover",
+    "section",
+    "statement",
+    "content",
+    "two-column",
+    "comparison",
+    "metrics",
+    "chart",
+    "image",
+    "quote",
+    "visual",
+    "close"
+  ],
+  "attribution": {
+    "project": "tw93/Kami",
+    "url": "https://github.com/tw93/Kami",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2026 Tw93"
+  }
+}

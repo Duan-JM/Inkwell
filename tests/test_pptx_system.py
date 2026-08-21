@@ -22,7 +22,7 @@ from inkwell_pptx.cli import main as cli_main
 from inkwell_pptx.model import BriefError, parse_brief
 from inkwell_pptx.pptxlib import require_pypdf, require_python_pptx
 from inkwell_pptx.renderers import _svg_bar
-from inkwell_pptx.templates import ASSETS_DIR, list_templates, resolve_template
+from inkwell_pptx.templates import STYLE_DIR, list_templates, resolve_template
 from inkwell_pptx.verify import verify_artifact
 
 import build_metadata
@@ -157,12 +157,21 @@ class PptxSystemTest(unittest.TestCase):
             ["business", "editorial", "kami", "technical"],
         )
         for item in registry:
-            style_dir = ASSETS_DIR / item["name"]
-            for filename in ("style.json", "elements.json", "charts.json", "layouts.json"):
-                self.assertTrue((style_dir / filename).is_file(), f"{item['name']} missing {filename}")
+            style_dir = STYLE_DIR / item["name"]
+            if item["name"] == "kami":
+                self.assertTrue((style_dir / "manifest.json").is_file())
+                for filename in ("style.json", "elements.json", "charts.json", "layouts.json"):
+                    self.assertFalse((style_dir / filename).exists())
+            else:
+                for filename in ("style.json", "elements.json", "charts.json", "layouts.json"):
+                    self.assertTrue((style_dir / filename).is_file(), f"{item['name']} missing {filename}")
             self.assertEqual(item["formats"], ["pptx", "html", "pdf", "marp"])
             self.assertIn("cover", item["roles"])
             self.assertIn("close", item["roles"])
+        self.assertEqual(
+            next(item for item in registry if item["name"] == "kami")["source_templates"],
+            ["templates/slide.html"],
+        )
 
     def test_builtin_styles_build_across_all_formats(self) -> None:
         if importlib.util.find_spec("weasyprint") is None:
@@ -193,11 +202,16 @@ class PptxSystemTest(unittest.TestCase):
 
     def test_kami_style_keeps_editorial_tokens_and_attribution(self) -> None:
         template = resolve_template("kami", "html", None)
-        self.assertEqual(template.style["fonts"]["heading"], "Georgia")
-        self.assertEqual(template.style["fonts"]["body"], "Georgia")
+        self.assertEqual(template.style["fonts"]["heading"], "TsangerJinKai02")
+        self.assertEqual(template.style["fonts"]["body"], "TsangerJinKai02")
+        self.assertEqual(template.style["fonts"]["mono"], "JetBrains Mono")
         self.assertEqual(template.style["colors"]["accent"], "#1B365D")
         self.assertEqual(template.style["attribution"]["project"], "tw93/Kami")
         self.assertEqual(template.style["attribution"]["license"], "MIT")
+        self.assertEqual(
+            template.source_template,
+            STYLE_DIR / "kami" / "templates" / "slide.html",
+        )
 
         brief = self.write_json("kami.json", BASE_BRIEF)
         output = self.workdir / "kami.html"
@@ -215,9 +229,45 @@ class PptxSystemTest(unittest.TestCase):
         )
         self.assertEqual(code, 0, err)
         html = output.read_text(encoding="utf-8")
-        self.assertIn("--color-background: #F5F4ED;", html)
+        self.assertIn("--parchment:  #f5f4ed;", html)
+        self.assertIn('font-family: "TsangerJinKai02"', html)
         self.assertIn("font-weight: 500;", html)
-        self.assertIn("border: 0px solid var(--color-rule);", html)
+        self.assertIn("border: 0;", html)
+
+    def test_cover_logo_is_embedded_in_canonical_html(self) -> None:
+        logo = self.workdir / "logo.svg"
+        shutil.copyfile(ROOT / "tests" / "fixtures" / "visual-before.svg", logo)
+        brief_value = dict(BASE_BRIEF)
+        brief_value["slides"] = [
+            {
+                **BASE_BRIEF["slides"][0],
+                "image": {
+                    "src": "logo.svg",
+                    "kind": "logo",
+                    "fit": "contain",
+                    "alt": "Test logo",
+                },
+            }
+        ]
+        brief = self.write_json("logo-brief.json", brief_value)
+        output = self.workdir / "logo.html"
+        code, _out, err = self.run_cli(
+            [
+                "build",
+                str(brief),
+                "--template",
+                "kami",
+                "--format",
+                "html",
+                "--output",
+                str(output),
+            ]
+        )
+        self.assertEqual(code, 0, err)
+        html = output.read_text(encoding="utf-8")
+        self.assertIn('class="brand-logo"', html)
+        self.assertIn("data:image/svg+xml;base64,", html)
+        self.assertIn('alt="Test logo"', html)
 
     def test_kami_exposes_ai_selectable_html_visual_catalog(self) -> None:
         registry = {
@@ -230,16 +280,20 @@ class PptxSystemTest(unittest.TestCase):
             KAMI_VISUAL_TEMPLATES,
         )
         for item in kami["visual_templates"]:
-            component = (
-                ASSETS_DIR
+            diagram = (
+                STYLE_DIR
                 / "kami"
-                / "components"
-                / item["component"]
+                / "diagrams"
+                / item["diagram"]
             )
-            self.assertTrue(component.is_file(), item["id"])
-            html = component.read_text(encoding="utf-8")
-            self.assertIn(f'data-visual-template="{item["id"]}"', html)
-            self.assertIn("<template", html)
+            self.assertTrue(diagram.is_file(), item["id"])
+            html = diagram.read_text(encoding="utf-8")
+            self.assertIn("<svg", html)
+
+        kami_dir = STYLE_DIR / "kami"
+        self.assertTrue((kami_dir / "templates" / "slide.html").is_file())
+        self.assertTrue((kami_dir / "fonts" / "JetBrainsMono.woff2").is_file())
+        self.assertTrue((kami_dir / "images" / "logo.svg").is_file())
 
     def test_kami_architecture_visual_renders_from_structured_brief(self) -> None:
         brief = self.write_json(
@@ -685,16 +739,20 @@ class PptxSystemTest(unittest.TestCase):
         generated = build_metadata.generated_files(ROOT)
         relatives = {path.relative_to(ROOT) for path in generated}
         expected = [
-            Path("plugins/inkwell/skills/pptx/assets/templates/editorial/style.json"),
-            Path("plugins/inkwell/skills/pptx/assets/templates/business/elements.json"),
-            Path("plugins/inkwell/skills/pptx/assets/templates/technical/charts.json"),
-            Path("plugins/inkwell/skills/pptx/assets/templates/kami/style.json"),
-            Path("plugins/inkwell/skills/pptx/assets/templates/kami/catalog.json"),
+            Path("plugins/inkwell/skills/pptx/assets/style/editorial/style.json"),
+            Path("plugins/inkwell/skills/pptx/assets/style/business/elements.json"),
+            Path("plugins/inkwell/skills/pptx/assets/style/technical/charts.json"),
+            Path("plugins/inkwell/skills/pptx/assets/style/kami/manifest.json"),
+            Path("plugins/inkwell/skills/pptx/assets/style/kami/catalog.json"),
             Path(
-                "plugins/inkwell/skills/pptx/assets/templates/kami/"
-                "components/architecture.html"
+                "plugins/inkwell/skills/pptx/assets/style/kami/"
+                "diagrams/architecture.html"
             ),
+            Path("plugins/inkwell/skills/pptx/assets/style/kami/templates/slide.html"),
+            Path("plugins/inkwell/skills/pptx/assets/style/kami/fonts/JetBrainsMono.woff2"),
+            Path("plugins/inkwell/skills/pptx/assets/style/kami/images/logo.svg"),
             Path("plugins/inkwell/skills/pptx/references/kami-acknowledgement.md"),
+            Path("plugins/inkwell/skills/pptx/references/kami/anti-patterns.md"),
             Path("plugins/inkwell/skills/pptx/references/rendering-paths.md"),
             Path("plugins/inkwell/skills/pptx/requirements.txt"),
             Path("plugins/inkwell/skills/pptx/scripts/pptx.py"),

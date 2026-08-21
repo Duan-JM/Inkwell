@@ -197,6 +197,8 @@ def build_html_document(deck: DeckSpec, template: TemplatePackage) -> str:
 
 
 def build_html_css(template: TemplatePackage) -> str:
+    if template.source_template is not None:
+        return _source_template_css(template)
     width, height = template.slide_size
     title_points = float(template.style.get("type_scale", {}).get("title", 40))
     accent_rule = template.elements.get("shapes", {}).get("accent_rule", {})
@@ -353,6 +355,24 @@ h1 {{ {_html_text_style(template, "title", "title", "text")} line-height: 1.02; 
 """.strip()
 
 
+def _source_template_css(template: TemplatePackage) -> str:
+    if template.source_template is None:
+        raise RenderError("HTML-native style has no source template")
+    source = template.source_template.read_text(encoding="utf-8")
+    match = re.search(r"<style(?:\s[^>]*)?>(.*?)</style>", source, re.DOTALL | re.IGNORECASE)
+    if not match:
+        raise RenderError(f"source template has no <style> block: {template.source_template}")
+    css = match.group(1).strip()
+    font_dir = template.source_template.parent.parent / "fonts"
+
+    def absolute_font_url(url_match: re.Match[str]) -> str:
+        relative = url_match.group(1)
+        return f'url("{(font_dir / relative).resolve().as_uri()}")'
+
+    css = re.sub(r'url\(["\']?\.\./fonts/([^"\')]+)["\']?\)', absolute_font_url, css)
+    return css
+
+
 def build_marp_css(template: TemplatePackage) -> str:
     css = re.sub(r"(?<![\w-])\.slide(?![\w-])", "section", build_html_css(template))
     return (
@@ -405,6 +425,7 @@ def _html_slide_inner(
     if role in {"cover", "section"}:
         stack_class = "cover-stack" if role == "cover" else "section-stack"
         content = [
+            _html_cover_logo(slide) if role == "cover" else "",
             _html_text(slide.eyebrow or deck.subtitle, "eyebrow"),
             _html_title(slide.title),
             _html_text(slide.subtitle, "subtitle"),
@@ -781,6 +802,15 @@ def _html_images(slide: SlideSpec) -> str:
         f'<div class="media-grid panels-{count}">{"".join(panels)}</div>'
         f"{caption}</div>"
     )
+
+
+def _html_cover_logo(slide: SlideSpec) -> str:
+    logo = next((image for image in slide.images if image.kind == "logo"), None)
+    if logo is None:
+        return ""
+    src = _image_source(logo.src, logo.path)
+    alt = escape(logo.alt or logo.label or "")
+    return f'<img class="brand-logo" src="{escape(src)}" alt="{alt}">'
 
 
 def _html_footer(deck: DeckSpec, index: int) -> str:

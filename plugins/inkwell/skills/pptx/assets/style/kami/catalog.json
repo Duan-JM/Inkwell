@@ -1,0 +1,148 @@
+{
+  "visual_templates": [
+    {
+      "id": "architecture",
+      "job": "Show bounded systems and directional dependencies.",
+      "diagram": "architecture.html",
+      "data_kind": "visual",
+      "max_items": 9,
+      "role": "visual"
+    },
+    {
+      "id": "architecture-board",
+      "job": "Show a denser grouped system landscape.",
+      "diagram": "architecture-board.html",
+      "data_kind": "visual",
+      "max_items": 16,
+      "role": "visual"
+    },
+    {
+      "id": "bar-chart",
+      "job": "Compare categorical magnitudes.",
+      "diagram": "bar-chart.html",
+      "data_kind": "chart",
+      "max_items": 12,
+      "role": "chart"
+    },
+    {
+      "id": "candlestick",
+      "job": "Show open, high, low, and close ranges over time.",
+      "diagram": "candlestick.html",
+      "data_kind": "chart",
+      "max_items": 30,
+      "role": "chart"
+    },
+    {
+      "id": "class",
+      "job": "Explain entities, responsibilities, and typed relations.",
+      "diagram": "class.html",
+      "data_kind": "visual",
+      "max_items": 9,
+      "role": "visual"
+    },
+    {
+      "id": "donut-chart",
+      "job": "Show a small part-to-whole composition.",
+      "diagram": "donut-chart.html",
+      "data_kind": "chart",
+      "max_items": 6,
+      "role": "chart"
+    },
+    {
+      "id": "er",
+      "job": "Show data entities and relationships.",
+      "diagram": "er.html",
+      "data_kind": "visual",
+      "max_items": 9,
+      "role": "visual"
+    },
+    {
+      "id": "flowchart",
+      "job": "Explain decisions and process progression.",
+      "diagram": "flowchart.html",
+      "data_kind": "visual",
+      "max_items": 9,
+      "role": "visual"
+    },
+    {
+      "id": "layer-stack",
+      "job": "Explain ordered responsibility layers.",
+      "diagram": "layer-stack.html",
+      "data_kind": "visual",
+      "max_items": 8,
+      "role": "visual"
+    },
+    {
+      "id": "line-chart",
+      "job": "Show trends across an ordered dimension.",
+      "diagram": "line-chart.html",
+      "data_kind": "chart",
+      "max_items": 16,
+      "role": "chart"
+    },
+    {
+      "id": "quadrant",
+      "job": "Position alternatives across two dimensions.",
+      "diagram": "quadrant.html",
+      "data_kind": "visual",
+      "max_items": 12,
+      "role": "visual"
+    },
+    {
+      "id": "sequence",
+      "job": "Show time-ordered messages between participants.",
+      "diagram": "sequence.html",
+      "data_kind": "visual",
+      "max_items": 6,
+      "role": "visual"
+    },
+    {
+      "id": "state-machine",
+      "job": "Show states and transition conditions.",
+      "diagram": "state-machine.html",
+      "data_kind": "visual",
+      "max_items": 9,
+      "role": "visual"
+    },
+    {
+      "id": "swimlane",
+      "job": "Show handoffs across owners or systems.",
+      "diagram": "swimlane.html",
+      "data_kind": "visual",
+      "max_items": 12,
+      "role": "visual"
+    },
+    {
+      "id": "timeline",
+      "job": "Show milestones in chronological order.",
+      "diagram": "timeline.html",
+      "data_kind": "visual",
+      "max_items": 8,
+      "role": "visual"
+    },
+    {
+      "id": "tree",
+      "job": "Show hierarchy or decomposition.",
+      "diagram": "tree.html",
+      "data_kind": "visual",
+      "max_items": 12,
+      "role": "visual"
+    },
+    {
+      "id": "venn",
+      "job": "Show overlap among two or three sets.",
+      "diagram": "venn.html",
+      "data_kind": "visual",
+      "max_items": 3,
+      "role": "visual"
+    },
+    {
+      "id": "waterfall",
+      "job": "Explain cumulative positive and negative contributions.",
+      "diagram": "waterfall.html",
+      "data_kind": "chart",
+      "max_items": 8,
+      "role": "chart"
+    }
+  ]
+}
