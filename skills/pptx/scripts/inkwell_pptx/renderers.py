@@ -14,6 +14,7 @@ from typing import Any
 from .model import ChartSpec, DeckSpec, SlideSpec, TextBlock
 from .pptxlib import require_pdfium, require_python_pptx, require_weasyprint
 from .templates import TemplatePackage
+from .visuals import render_visual_svg
 
 
 class RenderError(RuntimeError):
@@ -200,8 +201,16 @@ def build_html_css(template: TemplatePackage) -> str:
     title_points = float(template.style.get("type_scale", {}).get("title", 40))
     accent_rule = template.elements.get("shapes", {}).get("accent_rule", {})
     card = template.elements.get("shapes", {}).get("card", {})
+    metric_card = template.elements.get("shapes", {}).get("metric_card", {})
+    callout = template.elements.get("shapes", {}).get("callout", {})
     accent_height = float(accent_rule.get("height_in", 0.04))
     card_radius = float(card.get("radius_in", 0.08))
+    card_stroke_width = float(card.get("stroke_width_px", 1))
+    metric_radius = float(metric_card.get("radius_in", card_radius))
+    metric_stroke_width = float(
+        metric_card.get("stroke_width_px", card_stroke_width)
+    )
+    callout_width = float(callout.get("stroke_width_in", 0))
     return f"""
 :root {{
 {_css_variables(template)}
@@ -280,9 +289,13 @@ h1 {{ {_html_text_style(template, "title", "title", "text")} line-height: 1.02; 
 .small, .caption, .footer {{ {_html_text_style(template, "small", "small", "muted")} line-height: 1.3; }}
 .card {{
   background: {_shape_color(template, "card", "fill", "surface")};
-  border: 1px solid {_shape_color(template, "card", "stroke", "rule")};
+  border: {card_stroke_width:g}px solid {_shape_color(template, "card", "stroke", "rule")};
   border-radius: {card_radius:.3f}in;
   padding: .20in;
+}}
+.content-grid aside.card {{
+  border-left: {callout_width:.3f}in solid {_shape_color(template, "callout", "stroke", "accent")};
+  background: {_shape_color(template, "callout", "fill", "surface")};
 }}
 .card h2 {{ font-family: var(--font-heading); font-size: .24in; margin-bottom: .10in; }}
 .metrics-stack {{ display: flex; flex-direction: column; gap: .24in; }}
@@ -290,7 +303,14 @@ h1 {{ {_html_text_style(template, "title", "title", "text")} line-height: 1.02; 
   display: flex;
   gap: .14in;
 }}
-.metric-card {{ flex: 1 1 0; min-width: 0; min-height: 1.42in; }}
+.metric-card {{
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 1.42in;
+  background: {_shape_color(template, "metric_card", "fill", "surface")};
+  border: {metric_stroke_width:g}px solid {_shape_color(template, "metric_card", "stroke", "rule")};
+  border-radius: {metric_radius:.3f}in;
+}}
 .metric-value {{ font-family: var(--font-heading); font-size: var(--size-metric); line-height: 1; color: var(--color-accent); }}
 .metric-label {{ margin-top: .08in; color: var(--color-muted); font-size: var(--size-small); text-transform: uppercase; letter-spacing: .04em; }}
 .metric-delta {{ margin-top: .04in; font-size: var(--size-small); color: var(--color-accent-alt); }}
@@ -465,6 +485,16 @@ def _html_slide_inner(
             '<div class="slide-content chart-stack">'
             f"{chart_body}{_html_text(caption, 'caption')}</div>"
         )
+    elif role == "visual":
+        parts.append(_html_header(slide))
+        visual_body = (
+            render_visual_svg(slide.visual, template) if slide.visual else ""
+        )
+        parts.append(
+            '<div class="slide-content chart-stack">'
+            f'<div class="chart-frame">{visual_body}</div>'
+            f"{_html_text(slide.caption, 'caption')}</div>"
+        )
     elif role == "image":
         parts.append(_html_header(slide))
         parts.append(_html_images(slide))
@@ -485,7 +515,11 @@ def svg_chart(chart: ChartSpec, template: TemplatePackage) -> str:
         return _svg_bar(chart, template)
     if chart.type == "line":
         return _svg_line(chart, template)
-    return _svg_donut(chart, template)
+    if chart.type == "donut":
+        return _svg_donut(chart, template)
+    if chart.type == "candlestick":
+        return _svg_candlestick(chart, template)
+    return _svg_waterfall(chart, template)
 
 
 def _svg_bar(chart: ChartSpec, template: TemplatePackage) -> str:
@@ -501,7 +535,7 @@ def _svg_bar(chart: ChartSpec, template: TemplatePackage) -> str:
     group_w = plot_w / len(chart.categories)
     bar_w = group_w / (len(chart.series) + 1)
     palette = _palette(template)
-    parts = [_svg_open(width, height)]
+    parts = [_svg_open(width, height, chart.type)]
     parts.append(f'<line x1="{left}" y1="{zero_y:.1f}" x2="{width - right}" y2="{zero_y:.1f}" stroke="{_color(template, "rule")}"/>')
     for category_index, category in enumerate(chart.categories):
         x0 = left + category_index * group_w
@@ -526,7 +560,7 @@ def _svg_line(chart: ChartSpec, template: TemplatePackage) -> str:
     min_value = min(min(values, default=0.0), 0.0)
     span = max(max_value - min_value, 1.0)
     palette = _palette(template)
-    parts = [_svg_open(width, height)]
+    parts = [_svg_open(width, height, chart.type)]
     parts.append(f'<line x1="{left}" y1="{top + plot_h}" x2="{width - right}" y2="{top + plot_h}" stroke="{_color(template, "rule")}"/>')
     for category_index, category in enumerate(chart.categories):
         x = left + (plot_w * category_index / max(1, len(chart.categories) - 1))
@@ -552,7 +586,7 @@ def _svg_donut(chart: ChartSpec, template: TemplatePackage) -> str:
     total = sum(values) or 1.0
     circumference = 2 * math.pi * radius
     palette = _palette(template)
-    parts = [_svg_open(width, height)]
+    parts = [_svg_open(width, height, chart.type)]
     offset = 0.0
     for index, value in enumerate(values):
         dash = value / total * circumference
@@ -571,8 +605,104 @@ def _svg_donut(chart: ChartSpec, template: TemplatePackage) -> str:
     return "".join(parts) + "</svg>"
 
 
-def _svg_open(width: int, height: int) -> str:
-    return f'<svg class="chart-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img">'
+def _svg_candlestick(chart: ChartSpec, template: TemplatePackage) -> str:
+    width, height = 820, 360
+    left, top, right, bottom = 62, 24, 26, 54
+    plot_w = width - left - right
+    plot_h = height - top - bottom
+    series = {item.name.lower(): item.values for item in chart.series}
+    values = [value for values in series.values() for value in values]
+    low_value = min(values)
+    high_value = max(values)
+    span = max(high_value - low_value, 1.0)
+
+    def y(value: float) -> float:
+        return top + plot_h - ((value - low_value) / span) * plot_h
+
+    step = plot_w / len(chart.categories)
+    parts = [_svg_open(width, height, chart.type)]
+    for index, category in enumerate(chart.categories):
+        x = left + step * (index + 0.5)
+        open_value = series["open"][index]
+        high = series["high"][index]
+        low = series["low"][index]
+        close = series["close"][index]
+        rising = close >= open_value
+        color = _color(template, "accent" if rising else "accent_alt")
+        body_top = min(y(open_value), y(close))
+        body_height = max(abs(y(open_value) - y(close)), 3)
+        parts.extend(
+            [
+                f'<line x1="{x:.1f}" y1="{y(high):.1f}" x2="{x:.1f}" '
+                f'y2="{y(low):.1f}" stroke="{color}" stroke-width="3"/>',
+                f'<rect x="{x - step * .18:.1f}" y="{body_top:.1f}" '
+                f'width="{step * .36:.1f}" height="{body_height:.1f}" '
+                f'fill="{color}" fill-opacity="{1 if rising else .35:.2f}" '
+                f'stroke="{color}"/>',
+                f'<text x="{x:.1f}" y="{height - 20}" text-anchor="middle" '
+                f'font-size="12">{escape(category)}</text>',
+            ]
+        )
+    return "".join(parts) + "</svg>"
+
+
+def _svg_waterfall(chart: ChartSpec, template: TemplatePackage) -> str:
+    width, height = 820, 360
+    left, top, right, bottom = 62, 24, 26, 54
+    plot_w = width - left - right
+    plot_h = height - top - bottom
+    values = chart.series[0].values
+    totals: list[tuple[float, float]] = []
+    running = 0.0
+    for index, value in enumerate(values):
+        if index == 0 or index == len(values) - 1:
+            start, end = 0.0, value
+            running = value
+        else:
+            start, end = running, running + value
+            running = end
+        totals.append((start, end))
+    axis_values = [number for pair in totals for number in pair]
+    low_value = min(min(axis_values), 0.0)
+    high_value = max(max(axis_values), 0.0)
+    span = max(high_value - low_value, 1.0)
+
+    def y(value: float) -> float:
+        return top + plot_h - ((value - low_value) / span) * plot_h
+
+    step = plot_w / len(chart.categories)
+    parts = [_svg_open(width, height, chart.type)]
+    for index, (category, (start, end)) in enumerate(
+        zip(chart.categories, totals)
+    ):
+        x = left + index * step + step * .18
+        y_top = min(y(start), y(end))
+        bar_height = max(abs(y(start) - y(end)), 3)
+        token = "accent" if end >= start else "accent_alt"
+        parts.extend(
+            [
+                f'<rect x="{x:.1f}" y="{y_top:.1f}" width="{step * .64:.1f}" '
+                f'height="{bar_height:.1f}" fill="{_color(template, token)}"/>',
+                f'<text x="{x + step * .32:.1f}" y="{height - 20}" '
+                f'text-anchor="middle" font-size="12">{escape(category)}</text>',
+            ]
+        )
+        if index < len(totals) - 1:
+            next_x = left + (index + 1) * step + step * .18
+            parts.append(
+                f'<line x1="{x + step * .64:.1f}" y1="{y(end):.1f}" '
+                f'x2="{next_x:.1f}" y2="{y(end):.1f}" '
+                f'stroke="{_color(template, "rule")}"/>'
+            )
+    return "".join(parts) + "</svg>"
+
+
+def _svg_open(width: int, height: int, chart_type: str) -> str:
+    return (
+        f'<svg class="chart-svg" data-chart-type="{chart_type}" '
+        f'xmlns="http://www.w3.org/2000/svg" '
+        f'viewBox="0 0 {width} {height}" role="img">'
+    )
 
 
 def _html_title(text: str) -> str:
@@ -717,7 +847,9 @@ def _html_text_style(
         f"font-size: var(--size-{size});",
         f"color: var(--color-{color});",
     ]
-    if bool(value.get("bold", False)):
+    if "weight" in value:
+        declarations.append(f"font-weight: {int(value['weight'])};")
+    elif bool(value.get("bold", False)):
         declarations.append("font-weight: 700;")
     if bool(value.get("uppercase", False)):
         declarations.append("text-transform: uppercase;")

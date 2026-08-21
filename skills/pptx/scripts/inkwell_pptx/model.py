@@ -20,8 +20,41 @@ ROLES: tuple[str, ...] = (
     "chart",
     "image",
     "quote",
+    "visual",
     "close",
 )
+
+VISUAL_TEMPLATES: tuple[str, ...] = (
+    "architecture",
+    "architecture-board",
+    "class",
+    "er",
+    "flowchart",
+    "layer-stack",
+    "quadrant",
+    "sequence",
+    "state-machine",
+    "swimlane",
+    "timeline",
+    "tree",
+    "venn",
+)
+
+VISUAL_ITEM_LIMITS = {
+    "architecture": 9,
+    "architecture-board": 16,
+    "class": 9,
+    "er": 9,
+    "flowchart": 9,
+    "layer-stack": 8,
+    "quadrant": 12,
+    "sequence": 6,
+    "state-machine": 9,
+    "swimlane": 12,
+    "timeline": 8,
+    "tree": 12,
+    "venn": 3,
+}
 
 ROLE_ALIASES = {
     "two_column": "two-column",
@@ -85,6 +118,32 @@ class ImageSpec:
 
 
 @dataclass(frozen=True)
+class VisualItemSpec:
+    id: str
+    label: str
+    detail: str = ""
+    group: str = ""
+    value: float | None = None
+    x: float | None = None
+    y: float | None = None
+    values: tuple[float, ...] = ()
+
+
+@dataclass(frozen=True)
+class VisualConnectionSpec:
+    source: str
+    target: str
+    label: str = ""
+
+
+@dataclass(frozen=True)
+class VisualSpec:
+    template: str
+    items: tuple[VisualItemSpec, ...]
+    connections: tuple[VisualConnectionSpec, ...] = ()
+
+
+@dataclass(frozen=True)
 class SlideSpec:
     role: str
     title: str
@@ -99,6 +158,7 @@ class SlideSpec:
     chart: ChartSpec | None = None
     image: ImageSpec | None = None
     images: tuple[ImageSpec, ...] = ()
+    visual: VisualSpec | None = None
     quote: str = ""
     attribution: str = ""
     caption: str = ""
@@ -111,6 +171,9 @@ class SlideSpec:
         parts.extend(block.title for block in self.items)
         parts.extend(text for block in self.items for text in block.body)
         parts.extend(metric.value for metric in self.metrics)
+        if self.visual:
+            parts.extend(item.label for item in self.visual.items)
+            parts.extend(item.detail for item in self.visual.items)
         return " ".join(part for part in parts if part).strip()
 
 
@@ -224,6 +287,7 @@ def _parse_slide(value: Any, number: int, base_dir: Path) -> SlideSpec:
             "chart",
             "image",
             "images",
+            "visual",
             "quote",
             "attribution",
             "caption",
@@ -237,6 +301,7 @@ def _parse_slide(value: Any, number: int, base_dir: Path) -> SlideSpec:
     items = tuple(_parse_text_block(item, f"{where}.items[{i + 1}]") for i, item in enumerate(_optional_list(value, "items", where)))
     metrics = tuple(_parse_metric(item, f"{where}.metrics[{i + 1}]") for i, item in enumerate(_optional_list(value, "metrics", where)))
     chart = _parse_chart(value.get("chart"), f"{where}.chart")
+    visual = _parse_visual(value.get("visual"), f"{where}.visual")
     image = _parse_image(value.get("image"), f"{where}.image", base_dir)
     image_items: list[ImageSpec] = []
     for index, item in enumerate(_optional_list(value, "images", where)):
@@ -259,6 +324,8 @@ def _parse_slide(value: Any, number: int, base_dir: Path) -> SlideSpec:
     resolved_images = images or ((image,) if image else ())
     if role == "image" and not resolved_images:
         raise BriefError(f"{where} image slides require image or images")
+    if role == "visual" and visual is None:
+        raise BriefError(f"{where} visual slides require visual")
 
     if role == "two-column" and columns and len(columns) != 2:
         raise BriefError(f"{where}.columns must contain exactly two blocks")
@@ -279,6 +346,7 @@ def _parse_slide(value: Any, number: int, base_dir: Path) -> SlideSpec:
         chart=chart,
         image=image,
         images=resolved_images,
+        visual=visual,
         quote=_optional_string(value, "quote"),
         attribution=_optional_string(value, "attribution"),
         caption=_optional_string(value, "caption"),
@@ -320,8 +388,10 @@ def _parse_chart(value: Any, where: str) -> ChartSpec | None:
         where,
     )
     chart_type = _required_string(value, "type", where).lower()
-    if chart_type not in {"bar", "line", "donut"}:
-        raise BriefError(f"{where}.type must be bar, line, or donut")
+    if chart_type not in {"bar", "line", "donut", "candlestick", "waterfall"}:
+        raise BriefError(
+            f"{where}.type must be bar, line, donut, candlestick, or waterfall"
+        )
     categories_raw = value.get("categories")
     if not isinstance(categories_raw, list) or not categories_raw:
         raise BriefError(f"{where}.categories must be a non-empty array")
@@ -352,6 +422,35 @@ def _parse_chart(value: Any, where: str) -> ChartSpec | None:
         )
     if chart_type == "donut" and len(series) != 1:
         raise BriefError(f"{where}.series must contain one series for donut charts")
+    if chart_type == "candlestick":
+        if len(categories) > 30:
+            raise BriefError(f"{where}.categories supports at most 30 candlesticks")
+        names = {series_item.name.lower() for series_item in series}
+        if names != {"open", "high", "low", "close"}:
+            raise BriefError(
+                f"{where}.series for candlestick charts must be named "
+                "open, high, low, and close"
+            )
+        by_name = {
+            series_item.name.lower(): series_item.values
+            for series_item in series
+        }
+        for index, _category in enumerate(categories):
+            open_value = by_name["open"][index]
+            high = by_name["high"][index]
+            low = by_name["low"][index]
+            close = by_name["close"][index]
+            if high < max(open_value, close) or low > min(open_value, close):
+                raise BriefError(
+                    f"{where} candlestick {index + 1} must keep high above "
+                    "open/close and low below open/close"
+                )
+    if chart_type == "waterfall" and len(series) != 1:
+        raise BriefError(
+            f"{where}.series must contain one series for waterfall charts"
+        )
+    if chart_type == "waterfall" and len(categories) > 8:
+        raise BriefError(f"{where}.categories supports at most 8 waterfall bars")
     return ChartSpec(
         type=chart_type,
         categories=categories,
@@ -359,6 +458,93 @@ def _parse_chart(value: Any, where: str) -> ChartSpec | None:
         title=_optional_string(value, "title"),
         unit=_optional_string(value, "unit"),
         source=_optional_string(value, "source"),
+    )
+
+
+def _parse_visual(value: Any, where: str) -> VisualSpec | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise BriefError(f"{where} must be an object")
+    _reject_unknown(value, {"template", "items", "connections"}, where)
+    template = _required_string(value, "template", where).lower()
+    if template not in VISUAL_TEMPLATES:
+        raise BriefError(
+            f"{where}.template must be one of: {', '.join(VISUAL_TEMPLATES)}"
+        )
+    raw_items = value.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        raise BriefError(f"{where}.items must be a non-empty array")
+    item_limit = VISUAL_ITEM_LIMITS[template]
+    if len(raw_items) > item_limit:
+        raise BriefError(
+            f"{where}.items supports at most {item_limit} items for {template}"
+        )
+    items: list[VisualItemSpec] = []
+    ids: set[str] = set()
+    for index, item in enumerate(raw_items, start=1):
+        item_where = f"{where}.items[{index}]"
+        if not isinstance(item, dict):
+            raise BriefError(f"{item_where} must be an object")
+        _reject_unknown(
+            item,
+            {"id", "label", "detail", "group", "value", "x", "y", "values"},
+            item_where,
+        )
+        item_id = _required_string(item, "id", item_where)
+        if item_id in ids:
+            raise BriefError(f"{item_where}.id must be unique")
+        ids.add(item_id)
+        raw_values = item.get("values", [])
+        if not isinstance(raw_values, list):
+            raise BriefError(f"{item_where}.values must be an array")
+        x = _optional_number(item, "x", item_where)
+        y = _optional_number(item, "y", item_where)
+        if x is not None and not 0 <= x <= 1:
+            raise BriefError(f"{item_where}.x must be between 0 and 1")
+        if y is not None and not 0 <= y <= 1:
+            raise BriefError(f"{item_where}.y must be between 0 and 1")
+        items.append(
+            VisualItemSpec(
+                id=item_id,
+                label=_required_string(item, "label", item_where),
+                detail=_optional_string(item, "detail"),
+                group=_optional_string(item, "group"),
+                value=_optional_number(item, "value", item_where),
+                x=x,
+                y=y,
+                values=tuple(
+                    _coerce_number(number, f"{item_where}.values")
+                    for number in raw_values
+                ),
+            )
+        )
+    connections: list[VisualConnectionSpec] = []
+    for index, connection in enumerate(
+        _optional_list(value, "connections", where),
+        start=1,
+    ):
+        connection_where = f"{where}.connections[{index}]"
+        if not isinstance(connection, dict):
+            raise BriefError(f"{connection_where} must be an object")
+        _reject_unknown(connection, {"from", "to", "label"}, connection_where)
+        source = _required_string(connection, "from", connection_where)
+        target = _required_string(connection, "to", connection_where)
+        if source not in ids or target not in ids:
+            raise BriefError(
+                f"{connection_where} must reference ids declared in {where}.items"
+            )
+        connections.append(
+            VisualConnectionSpec(
+                source=source,
+                target=target,
+                label=_optional_string(connection, "label"),
+            )
+        )
+    return VisualSpec(
+        template=template,
+        items=tuple(items),
+        connections=tuple(connections),
     )
 
 
@@ -454,6 +640,17 @@ def _coerce_number(value: Any, where: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise BriefError(f"{where} values must be numbers")
     return float(value)
+
+
+def _optional_number(
+    value: dict[str, Any],
+    key: str,
+    where: str,
+) -> float | None:
+    raw = value.get(key)
+    if raw is None:
+        return None
+    return _coerce_number(raw, f"{where}.{key}")
 
 
 def _reject_unknown(data: dict[str, Any], allowed: set[str], where: str) -> None:

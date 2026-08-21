@@ -70,11 +70,18 @@ The PPTX skill CLI is available for deterministic builds:
 python3 -m pip install -r skills/pptx/requirements.txt
 python3 skills/pptx/scripts/pptx.py list-templates
 python3 skills/pptx/scripts/pptx.py design brief.json --template business --output deck.html
+python3 skills/pptx/scripts/pptx.py design brief.json --template kami --output deck.html
 python3 skills/pptx/scripts/pptx.py export deck.html --format pdf --output deck.pdf
 python3 skills/pptx/scripts/pptx.py export deck.html --format pptx --output deck.pptx
 # Compatibility command:
 python3 skills/pptx/scripts/pptx.py build brief.json --template editorial --format marp --output deck.md
 ```
+
+The `kami` package includes 18 AI-selectable, style-consistent HTML visual
+templates for architecture, process, sequence, hierarchy, relationship, and
+chart communication jobs. Diagram briefs use structured items and connections;
+the canonical HTML renderer emits self-contained inline SVG before PDF or
+image-based PPTX distribution.
 
 ## Develop
 
@@ -91,6 +98,16 @@ sheets as the `inkwell-visual-previews` artifact for visual review.
 
 Source files live under `skills/`. Files under `plugins/inkwell/` and marketplace
 metadata are generated; do not edit them directly.
+
+## Acknowledgements
+
+Special thanks to [@tw93](https://github.com/tw93) and
+[tw93/Kami](https://github.com/tw93/Kami). The built-in `kami` slide preset and
+visual catalog reimplement Kami's restrained editorial design principles and
+diagram taxonomy for Inkwell's HTML-first rendering workflow. The MIT notice is preserved in
+[`skills/pptx/references/kami-acknowledgement.md`](skills/pptx/references/kami-acknowledgement.md);
+Kami fonts, showcase assets, example copy, and renderer source are not
+redistributed.
 
 ## License
 

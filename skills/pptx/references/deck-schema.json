@@ -68,6 +68,7 @@
             "chart",
             "image",
             "quote",
+            "visual",
             "close"
           ]
         },
@@ -122,6 +123,9 @@
         },
         "chart": {
           "$ref": "#/$defs/chart"
+        },
+        "visual": {
+          "$ref": "#/$defs/visual"
         },
         "image": {
           "$ref": "#/$defs/image"
@@ -194,7 +198,7 @@
       "properties": {
         "type": {
           "type": "string",
-          "enum": ["bar", "line", "donut"]
+          "enum": ["bar", "line", "donut", "candlestick", "waterfall"]
         },
         "title": {
           "type": "string"
@@ -204,6 +208,72 @@
           "minItems": 1,
           "items": {
             "type": "string"
+          }
+        },
+        "visual": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["template", "items"],
+          "properties": {
+            "template": {
+              "type": "string",
+              "enum": [
+                "architecture",
+                "architecture-board",
+                "class",
+                "er",
+                "flowchart",
+                "layer-stack",
+                "quadrant",
+                "sequence",
+                "state-machine",
+                "swimlane",
+                "timeline",
+                "tree",
+                "venn"
+              ]
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/visualItem"
+              }
+            },
+            "connections": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/visualConnection"
+              }
+            }
+          }
+        },
+        "visualItem": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "label"],
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "label": {"type": "string", "minLength": 1},
+            "detail": {"type": "string"},
+            "group": {"type": "string"},
+            "value": {"type": "number"},
+            "x": {"type": "number"},
+            "y": {"type": "number"},
+            "values": {
+              "type": "array",
+              "items": {"type": "number"}
+            }
+          }
+        },
+        "visualConnection": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "properties": {
+            "from": {"type": "string", "minLength": 1},
+            "to": {"type": "string", "minLength": 1},
+            "label": {"type": "string"}
           }
         },
         "series": {

@@ -84,6 +84,27 @@ CHART_BRIEF = {
     ],
 }
 
+KAMI_VISUAL_TEMPLATES = {
+    "architecture",
+    "architecture-board",
+    "bar-chart",
+    "candlestick",
+    "class",
+    "donut-chart",
+    "er",
+    "flowchart",
+    "layer-stack",
+    "line-chart",
+    "quadrant",
+    "sequence",
+    "state-machine",
+    "swimlane",
+    "timeline",
+    "tree",
+    "venn",
+    "waterfall",
+}
+
 
 class PptxSystemTest(unittest.TestCase):
     output_root = ROOT / "tmp" / "pptx-system-tests"
@@ -131,7 +152,10 @@ class PptxSystemTest(unittest.TestCase):
 
     def test_registry_packages_have_required_files(self) -> None:
         registry = list_templates()
-        self.assertEqual([item["name"] for item in registry], ["business", "editorial", "technical"])
+        self.assertEqual(
+            [item["name"] for item in registry],
+            ["business", "editorial", "kami", "technical"],
+        )
         for item in registry:
             style_dir = ASSETS_DIR / item["name"]
             for filename in ("style.json", "elements.json", "charts.json", "layouts.json"):
@@ -140,12 +164,12 @@ class PptxSystemTest(unittest.TestCase):
             self.assertIn("cover", item["roles"])
             self.assertIn("close", item["roles"])
 
-    def test_three_styles_build_across_all_formats(self) -> None:
+    def test_builtin_styles_build_across_all_formats(self) -> None:
         if importlib.util.find_spec("weasyprint") is None:
             formats = ("pptx", "html", "marp")
         else:
             formats = ("pptx", "html", "pdf", "marp")
-        for style in ("editorial", "business", "technical"):
+        for style in ("editorial", "business", "kami", "technical"):
             for output_format in formats:
                 suffix = "md" if output_format == "marp" else output_format
                 filename = f"{style}.{suffix}"
@@ -166,6 +190,153 @@ class PptxSystemTest(unittest.TestCase):
                 self.assertEqual(code, 0, f"{style}/{output_format}: {err}")
                 self.assertTrue(output.is_file())
                 verify_artifact(output)
+
+    def test_kami_style_keeps_editorial_tokens_and_attribution(self) -> None:
+        template = resolve_template("kami", "html", None)
+        self.assertEqual(template.style["fonts"]["heading"], "Georgia")
+        self.assertEqual(template.style["fonts"]["body"], "Georgia")
+        self.assertEqual(template.style["colors"]["accent"], "#1B365D")
+        self.assertEqual(template.style["attribution"]["project"], "tw93/Kami")
+        self.assertEqual(template.style["attribution"]["license"], "MIT")
+
+        brief = self.write_json("kami.json", BASE_BRIEF)
+        output = self.workdir / "kami.html"
+        code, _out, err = self.run_cli(
+            [
+                "build",
+                str(brief),
+                "--template",
+                "kami",
+                "--format",
+                "html",
+                "--output",
+                str(output),
+            ]
+        )
+        self.assertEqual(code, 0, err)
+        html = output.read_text(encoding="utf-8")
+        self.assertIn("--color-background: #F5F4ED;", html)
+        self.assertIn("font-weight: 500;", html)
+        self.assertIn("border: 0px solid var(--color-rule);", html)
+
+    def test_kami_exposes_ai_selectable_html_visual_catalog(self) -> None:
+        registry = {
+            item["name"]: item
+            for item in list_templates()
+        }
+        kami = registry["kami"]
+        self.assertEqual(
+            {item["id"] for item in kami["visual_templates"]},
+            KAMI_VISUAL_TEMPLATES,
+        )
+        for item in kami["visual_templates"]:
+            component = (
+                ASSETS_DIR
+                / "kami"
+                / "components"
+                / item["component"]
+            )
+            self.assertTrue(component.is_file(), item["id"])
+            html = component.read_text(encoding="utf-8")
+            self.assertIn(f'data-visual-template="{item["id"]}"', html)
+            self.assertIn("<template", html)
+
+    def test_kami_architecture_visual_renders_from_structured_brief(self) -> None:
+        brief = self.write_json(
+            "architecture.json",
+            {
+                "title": "Architecture",
+                "slides": [
+                    {
+                        "role": "visual",
+                        "title": "Requests cross three bounded layers",
+                        "visual": {
+                            "template": "architecture",
+                            "items": [
+                                {"id": "edge", "label": "Edge", "group": "Access"},
+                                {"id": "api", "label": "API", "group": "Runtime"},
+                                {"id": "store", "label": "Store", "group": "Data"},
+                            ],
+                            "connections": [
+                                {"from": "edge", "to": "api", "label": "route"},
+                                {"from": "api", "to": "store", "label": "query"},
+                            ],
+                        },
+                        "caption": "One primary architecture figure",
+                    }
+                ],
+            },
+        )
+        output = self.workdir / "architecture.html"
+        code, _out, err = self.run_cli(
+            [
+                "build",
+                str(brief),
+                "--template",
+                "kami",
+                "--format",
+                "html",
+                "--output",
+                str(output),
+            ]
+        )
+        self.assertEqual(code, 0, err)
+        html = output.read_text(encoding="utf-8")
+        self.assertIn('data-visual-template="architecture"', html)
+        self.assertIn(">Edge<", html)
+        self.assertIn(">route<", html)
+
+    def test_kami_financial_chart_templates_render(self) -> None:
+        brief = self.write_json(
+            "financial-charts.json",
+            {
+                "title": "Financial charts",
+                "slides": [
+                    {
+                        "role": "chart",
+                        "title": "Price range",
+                        "chart": {
+                            "type": "candlestick",
+                            "categories": ["Mon", "Tue", "Wed"],
+                            "series": [
+                                {"name": "open", "values": [10, 12, 11]},
+                                {"name": "high", "values": [13, 14, 15]},
+                                {"name": "low", "values": [9, 10, 10]},
+                                {"name": "close", "values": [12, 11, 14]},
+                            ],
+                        },
+                    },
+                    {
+                        "role": "chart",
+                        "title": "Revenue bridge",
+                        "chart": {
+                            "type": "waterfall",
+                            "categories": ["Start", "Growth", "Cost", "End"],
+                            "series": [
+                                {"name": "change", "values": [100, 35, -20, 115]}
+                            ],
+                        },
+                    },
+                ],
+            },
+        )
+        output = self.workdir / "financial-charts.html"
+        code, _out, err = self.run_cli(
+            [
+                "build",
+                str(brief),
+                "--template",
+                "kami",
+                "--format",
+                "html",
+                "--output",
+                str(output),
+            ]
+        )
+        self.assertEqual(code, 0, err)
+        html = output.read_text(encoding="utf-8")
+        self.assertIn('data-chart-type="candlestick"', html)
+        self.assertIn('data-chart-type="waterfall"', html)
 
     def test_pdf_build_skips_only_when_weasyprint_unavailable(self) -> None:
         if importlib.util.find_spec("weasyprint") is None:
@@ -517,6 +688,13 @@ class PptxSystemTest(unittest.TestCase):
             Path("plugins/inkwell/skills/pptx/assets/templates/editorial/style.json"),
             Path("plugins/inkwell/skills/pptx/assets/templates/business/elements.json"),
             Path("plugins/inkwell/skills/pptx/assets/templates/technical/charts.json"),
+            Path("plugins/inkwell/skills/pptx/assets/templates/kami/style.json"),
+            Path("plugins/inkwell/skills/pptx/assets/templates/kami/catalog.json"),
+            Path(
+                "plugins/inkwell/skills/pptx/assets/templates/kami/"
+                "components/architecture.html"
+            ),
+            Path("plugins/inkwell/skills/pptx/references/kami-acknowledgement.md"),
             Path("plugins/inkwell/skills/pptx/references/rendering-paths.md"),
             Path("plugins/inkwell/skills/pptx/requirements.txt"),
             Path("plugins/inkwell/skills/pptx/scripts/pptx.py"),

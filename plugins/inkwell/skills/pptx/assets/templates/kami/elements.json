@@ -1,0 +1,67 @@
+{
+  "version": "1.0",
+  "text": {
+    "eyebrow": {
+      "font": "body",
+      "color": "accent",
+      "size": "eyebrow",
+      "weight": 600,
+      "uppercase": true,
+      "letter_spacing": 0.1
+    },
+    "title": {
+      "font": "heading",
+      "color": "text",
+      "size": "title",
+      "weight": 500
+    },
+    "subtitle": {
+      "font": "body",
+      "color": "muted",
+      "size": "subtitle",
+      "weight": 400
+    },
+    "body": {
+      "font": "body",
+      "color": "text",
+      "size": "body",
+      "weight": 400
+    },
+    "small": {
+      "font": "body",
+      "color": "muted",
+      "size": "small",
+      "weight": 400
+    }
+  },
+  "shapes": {
+    "background": {
+      "fill": "background"
+    },
+    "card": {
+      "fill": "surface",
+      "stroke": "rule",
+      "stroke_width_px": 0,
+      "radius_in": 0.04
+    },
+    "metric_card": {
+      "fill": "background",
+      "stroke": "background",
+      "stroke_width_px": 0,
+      "radius_in": 0
+    },
+    "callout": {
+      "fill": "surface",
+      "stroke": "accent",
+      "stroke_width_in": 0.04
+    },
+    "accent_rule": {
+      "fill": "accent",
+      "height_in": 0.025
+    },
+    "image_placeholder": {
+      "fill": "surface_alt",
+      "stroke": "rule"
+    }
+  }
+}

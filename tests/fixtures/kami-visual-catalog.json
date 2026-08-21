@@ -1,0 +1,260 @@
+{
+  "title": "Kami visual catalog",
+  "slides": [
+    {
+      "role": "visual",
+      "title": "Architecture",
+      "visual": {
+        "template": "architecture",
+        "items": [
+          {"id": "edge", "label": "Edge"},
+          {"id": "api", "label": "API"},
+          {"id": "store", "label": "Store"}
+        ],
+        "connections": [
+          {"from": "edge", "to": "api", "label": "route"},
+          {"from": "api", "to": "store", "label": "query"}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Architecture board",
+      "visual": {
+        "template": "architecture-board",
+        "items": [
+          {"id": "web", "label": "Web", "group": "Channels"},
+          {"id": "mobile", "label": "Mobile", "group": "Channels"},
+          {"id": "gateway", "label": "Gateway", "group": "Runtime"},
+          {"id": "worker", "label": "Worker", "group": "Runtime"},
+          {"id": "db", "label": "Database", "group": "Data"}
+        ],
+        "connections": [
+          {"from": "web", "to": "gateway"},
+          {"from": "mobile", "to": "gateway"},
+          {"from": "gateway", "to": "worker"},
+          {"from": "worker", "to": "db"}
+        ]
+      }
+    },
+    {
+      "role": "chart",
+      "title": "Bar chart",
+      "chart": {
+        "type": "bar",
+        "categories": ["Alpha", "Beta", "Gamma"],
+        "series": [{"name": "Score", "values": [42, 68, 55]}]
+      }
+    },
+    {
+      "role": "chart",
+      "title": "Candlestick",
+      "chart": {
+        "type": "candlestick",
+        "categories": ["Mon", "Tue", "Wed", "Thu"],
+        "series": [
+          {"name": "open", "values": [10, 12, 11, 14]},
+          {"name": "high", "values": [13, 14, 15, 16]},
+          {"name": "low", "values": [9, 10, 10, 12]},
+          {"name": "close", "values": [12, 11, 14, 15]}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Class diagram",
+      "visual": {
+        "template": "class",
+        "items": [
+          {"id": "brief", "label": "Brief", "detail": "slides"},
+          {"id": "slide", "label": "Slide", "detail": "role"},
+          {"id": "visual", "label": "Visual", "detail": "template"}
+        ],
+        "connections": [
+          {"from": "brief", "to": "slide", "label": "contains"},
+          {"from": "slide", "to": "visual", "label": "renders"}
+        ]
+      }
+    },
+    {
+      "role": "chart",
+      "title": "Donut chart",
+      "chart": {
+        "type": "donut",
+        "categories": ["Core", "Extensions", "Other"],
+        "series": [{"name": "Share", "values": [62, 27, 11]}]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Entity relationships",
+      "visual": {
+        "template": "er",
+        "items": [
+          {"id": "deck", "label": "Deck"},
+          {"id": "slide", "label": "Slide"},
+          {"id": "asset", "label": "Asset"}
+        ],
+        "connections": [
+          {"from": "deck", "to": "slide", "label": "1:N"},
+          {"from": "slide", "to": "asset", "label": "1:N"}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Flowchart",
+      "visual": {
+        "template": "flowchart",
+        "items": [
+          {"id": "brief", "label": "Brief"},
+          {"id": "design", "label": "Design"},
+          {"id": "review", "label": "Review"},
+          {"id": "export", "label": "Export"}
+        ],
+        "connections": [
+          {"from": "brief", "to": "design"},
+          {"from": "design", "to": "review"},
+          {"from": "review", "to": "export", "label": "approved"}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Layer stack",
+      "visual": {
+        "template": "layer-stack",
+        "items": [
+          {"id": "experience", "label": "Experience", "group": "Experience"},
+          {"id": "workflow", "label": "Workflow", "group": "Orchestration"},
+          {"id": "render", "label": "Renderer", "group": "Production"},
+          {"id": "files", "label": "Artifacts", "group": "Storage"}
+        ]
+      }
+    },
+    {
+      "role": "chart",
+      "title": "Line chart",
+      "chart": {
+        "type": "line",
+        "categories": ["Q1", "Q2", "Q3", "Q4"],
+        "series": [{"name": "Adoption", "values": [18, 31, 48, 72]}]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Quadrant",
+      "visual": {
+        "template": "quadrant",
+        "items": [
+          {"id": "a", "label": "Option A", "x": 0.2, "y": 0.75},
+          {"id": "b", "label": "Option B", "x": 0.7, "y": 0.8},
+          {"id": "c", "label": "Option C", "x": 0.65, "y": 0.25}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Sequence",
+      "visual": {
+        "template": "sequence",
+        "items": [
+          {"id": "author", "label": "Author"},
+          {"id": "engine", "label": "Engine"},
+          {"id": "export", "label": "Exporter"}
+        ],
+        "connections": [
+          {"from": "author", "to": "engine", "label": "brief"},
+          {"from": "engine", "to": "export", "label": "HTML"},
+          {"from": "export", "to": "author", "label": "PPTX"}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "State machine",
+      "visual": {
+        "template": "state-machine",
+        "items": [
+          {"id": "draft", "label": "Draft"},
+          {"id": "review", "label": "Review"},
+          {"id": "approved", "label": "Approved"}
+        ],
+        "connections": [
+          {"from": "draft", "to": "review", "label": "submit"},
+          {"from": "review", "to": "approved", "label": "accept"}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Swimlane",
+      "visual": {
+        "template": "swimlane",
+        "items": [
+          {"id": "brief", "label": "Write brief", "group": "Author"},
+          {"id": "design", "label": "Design HTML", "group": "Agent"},
+          {"id": "review", "label": "Review pages", "group": "Author"},
+          {"id": "ship", "label": "Export", "group": "Agent"}
+        ],
+        "connections": [
+          {"from": "brief", "to": "design"},
+          {"from": "design", "to": "review"},
+          {"from": "review", "to": "ship"}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Timeline",
+      "visual": {
+        "template": "timeline",
+        "items": [
+          {"id": "discover", "label": "Discover", "detail": "Week 1"},
+          {"id": "design", "label": "Design", "detail": "Week 2"},
+          {"id": "pilot", "label": "Pilot", "detail": "Week 3"},
+          {"id": "launch", "label": "Launch", "detail": "Week 4"}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Tree",
+      "visual": {
+        "template": "tree",
+        "items": [
+          {"id": "root", "label": "Inkwell"},
+          {"id": "pptx", "label": "PPTX"},
+          {"id": "word", "label": "Word"},
+          {"id": "check", "label": "Check"}
+        ],
+        "connections": [
+          {"from": "root", "to": "pptx"},
+          {"from": "root", "to": "word"},
+          {"from": "root", "to": "check"}
+        ]
+      }
+    },
+    {
+      "role": "visual",
+      "title": "Venn",
+      "visual": {
+        "template": "venn",
+        "items": [
+          {"id": "design", "label": "Design"},
+          {"id": "data", "label": "Data"},
+          {"id": "story", "label": "Story"}
+        ]
+      }
+    },
+    {
+      "role": "chart",
+      "title": "Waterfall",
+      "chart": {
+        "type": "waterfall",
+        "categories": ["Start", "Growth", "Cost", "End"],
+        "series": [{"name": "Change", "values": [100, 35, -20, 115]}]
+      }
+    }
+  ]
+}

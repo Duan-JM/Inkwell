@@ -29,6 +29,7 @@ class TemplatePackage:
     elements: dict[str, Any]
     charts: dict[str, Any]
     layouts: dict[str, Any]
+    catalog: tuple[dict[str, Any], ...] = ()
     source_dir: Path | None = None
     base_pptx: Path | None = None
     manifest_path: Path | None = None
@@ -71,6 +72,7 @@ def list_templates() -> list[dict[str, Any]]:
                 "description": package.style.get("description", ""),
                 "roles": list(package.layouts.get("roles", {}).keys()),
                 "formats": ["pptx", "html", "pdf", "marp"],
+                "visual_templates": list(package.catalog),
             }
         )
     return templates
@@ -87,7 +89,9 @@ def load_builtin_template(name: str) -> TemplatePackage:
     elements = _read_json(directory / "elements.json")
     charts = _read_json(directory / "charts.json")
     layouts = _read_json(directory / "layouts.json")
+    catalog = _load_catalog(directory)
     _validate_package(name, style, elements, charts, layouts)
+    _validate_catalog(name, directory, catalog)
     return TemplatePackage(
         name=name,
         kind="builtin",
@@ -96,6 +100,7 @@ def load_builtin_template(name: str) -> TemplatePackage:
         elements=elements,
         charts=charts,
         layouts=layouts,
+        catalog=catalog,
     )
 
 
@@ -150,6 +155,7 @@ def resolve_template(
         elements=package.elements,
         charts=package.charts,
         layouts=package.layouts,
+        catalog=package.catalog,
         sidecar_path=sidecar,
         manifest_path=manifest_path or sidecar,
         manifest=manifest,
@@ -187,6 +193,7 @@ def apply_manifest(
         elements=deep_merge(package.elements, _dict_value(manifest, "elements")),
         charts=deep_merge(package.charts, _dict_value(manifest, "charts")),
         layouts=deep_merge(package.layouts, _dict_value(manifest, "layouts")),
+        catalog=package.catalog,
     )
 
 
@@ -371,8 +378,10 @@ def _load_directory_template(path: Path) -> TemplatePackage:
     elements = _read_json(path / "elements.json")
     charts = _read_json(path / "charts.json")
     layouts = _read_json(path / "layouts.json")
+    catalog = _load_catalog(path)
     name = str(style.get("name", path.name))
     _validate_package(name, style, elements, charts, layouts)
+    _validate_catalog(name, path, catalog)
     return TemplatePackage(
         name=name,
         kind="directory",
@@ -381,6 +390,7 @@ def _load_directory_template(path: Path) -> TemplatePackage:
         elements=elements,
         charts=charts,
         layouts=layouts,
+        catalog=catalog,
     )
 
 
@@ -408,9 +418,52 @@ def _validate_package(
     roles = layouts.get("roles")
     if not isinstance(roles, dict):
         raise TemplateError(f"{name} layouts.json must define roles")
-    missing = [role for role in ROLES if role not in roles]
+    missing = [role for role in ROLES if role != "visual" and role not in roles]
     if missing:
         raise TemplateError(f"{name} layouts.json missing roles: {', '.join(missing)}")
+
+
+def _load_catalog(directory: Path) -> tuple[dict[str, Any], ...]:
+    path = directory / "catalog.json"
+    if not path.is_file():
+        return ()
+    data = _read_json(path)
+    entries = data.get("visual_templates")
+    if not isinstance(entries, list):
+        raise TemplateError(f"{path} must define visual_templates as an array")
+    if not all(isinstance(entry, dict) for entry in entries):
+        raise TemplateError(f"{path} visual_templates must contain objects")
+    return tuple(entries)
+
+
+def _validate_catalog(
+    name: str,
+    directory: Path,
+    catalog: tuple[dict[str, Any], ...],
+) -> None:
+    seen: set[str] = set()
+    for index, entry in enumerate(catalog, start=1):
+        entry_id = entry.get("id")
+        component = entry.get("component")
+        if not isinstance(entry_id, str) or not entry_id:
+            raise TemplateError(f"{name} catalog entry {index} requires id")
+        if entry_id in seen:
+            raise TemplateError(f"{name} catalog has duplicate id {entry_id!r}")
+        seen.add(entry_id)
+        if not isinstance(component, str) or not component:
+            raise TemplateError(
+                f"{name} catalog entry {entry_id!r} requires component"
+            )
+        component_path = (directory / "components" / component).resolve()
+        component_dir = (directory / "components").resolve()
+        if not component_path.is_relative_to(component_dir):
+            raise TemplateError(
+                f"{name} catalog component must stay in components/"
+            )
+        if not component_path.is_file():
+            raise TemplateError(
+                f"{name} catalog component is missing: {component_path}"
+            )
 
 
 def _read_json(path: Path) -> dict[str, Any]:

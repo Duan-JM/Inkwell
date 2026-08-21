@@ -1,0 +1,23 @@
+{
+  "version": "2.0",
+  "layout_model": "flow",
+  "roles": {
+    "cover": {"flow": "cover-stack"},
+    "section": {"flow": "section-stack"},
+    "statement": {"flow": "statement-stack"},
+    "content": {"flow": "content-grid"},
+    "two-column": {"flow": "two-column-grid"},
+    "comparison": {"flow": "comparison-grid"},
+    "metrics": {"flow": "metrics-stack"},
+    "chart": {"flow": "chart-stack"},
+    "image": {"flow": "media-stack"},
+    "quote": {"flow": "statement-stack"},
+    "close": {"flow": "close-stack"}
+  },
+  "principles": {
+    "accent_usage": "restrained",
+    "variable_content": "flow",
+    "primary_evidence_per_slide": 1,
+    "max_screenshot_panels": 3
+  }
+}

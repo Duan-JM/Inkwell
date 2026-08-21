@@ -19,6 +19,8 @@ Each slide requires `role` and `title`. Valid roles are:
 
 `cover`, `section`, `statement`, `content`, `two-column`, `comparison`,
 `metrics`, `chart`, `image`, `quote`, and `close`.
+`visual` is also supported for structured diagrams selected from a template
+package catalog.
 
 Role aliases are not part of the persisted schema. Agents should normalize user
 language before writing the brief.
@@ -44,7 +46,10 @@ A built-in or user template package is a directory containing:
 ├── style.json
 ├── elements.json
 ├── charts.json
-└── layouts.json
+├── layouts.json
+├── catalog.json
+└── components/
+    └── <visual-id>.html
 ```
 
 | File | Purpose |
@@ -53,12 +58,36 @@ A built-in or user template package is a directory containing:
 | `elements.json` | HTML text and shape primitives keyed to style tokens |
 | `charts.json` | SVG chart palette, axes, labels, and chart defaults |
 | `layouts.json` | Role-to-flow-layout mapping for semantic slide structures |
+| `catalog.json` | Optional AI-selectable visual IDs, communication jobs, data kinds, component files, and complexity limits |
+| `components/*.html` | Optional semantic `<template>` references with slot markers; runtime output is generated from structured data |
 
 `layouts.json` uses `layout_model: "flow"` and maps each role to a reusable flow
 such as `cover-stack`, `content-grid`, or `media-stack`. Variable content must
 remain in document flow. Fixed normalized regions are not part of the current
 contract because they clip variable text and silently shrink screenshot
 evidence.
+
+For diagram slides, use `role: visual` and provide:
+
+```json
+{
+  "visual": {
+    "template": "architecture",
+    "items": [
+      {"id": "edge", "label": "Edge", "group": "Access"},
+      {"id": "api", "label": "API", "group": "Runtime"}
+    ],
+    "connections": [
+      {"from": "edge", "to": "api", "label": "route"}
+    ]
+  }
+}
+```
+
+Item IDs must be unique and connections must reference declared items. The
+renderer turns this data into self-contained inline SVG; component HTML files
+are authoring references, not a second rendering implementation. Supported
+advanced chart types include `candlestick` and `waterfall`.
 
 ## Precedence
 
@@ -69,8 +98,10 @@ Template resolution merges sources in this order, with later sources winning:
 3. Explicit `--template-manifest PATH`.
 4. Brief-level footer settings.
 
-Built-in styles (`editorial`, `business`, `technical`) and template directories
-can drive the canonical HTML directly. A raw `.pptx` cannot: Inkwell does not
+Built-in styles (`editorial`, `business`, `kami`, `technical`) and template
+directories can drive the canonical HTML directly. The `kami` preset is an
+Inkwell reimplementation inspired by `tw93/Kami`; its acknowledgement and MIT
+notice live in `kami-acknowledgement.md`. A raw `.pptx` cannot: Inkwell does not
 extract HTML styles from PowerPoint masters. A `.pptx` path is accepted only
 with a sidecar or explicit manifest containing a built-in `base_style` or
 sufficient explicit style and layout tokens. The PowerPoint file itself is

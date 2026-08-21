@@ -16,10 +16,12 @@ verify-scripts:
 
 visual:
 	mkdir -p tmp/visual
-	set -e; for style in business editorial technical; do \
+	set -e; for style in business editorial kami technical; do \
 		python3 skills/pptx/scripts/pptx.py design tests/fixtures/visual-brief.json \
 			--template $$style --output tmp/visual/$$style.html; \
 	done
+	python3 skills/pptx/scripts/pptx.py design tests/fixtures/kami-visual-catalog.json \
+		--template kami --output tmp/visual/kami-catalog.html
 
 regenerate:
 	python3 scripts/build_metadata.py

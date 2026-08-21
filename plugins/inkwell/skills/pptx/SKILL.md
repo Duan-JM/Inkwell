@@ -79,7 +79,7 @@ alignment, density, and font consistency before exporting.
 
 Templates merge in this order, with later values winning:
 
-1. Built-in style package: `editorial`, `business`, or `technical`.
+1. Built-in style package: `editorial`, `business`, `kami`, or `technical`.
 2. User PPTX sidecar manifest discovered at `<template-stem>.inkwell.json`.
 3. Explicit `--template-manifest PATH`.
 4. Brief footer settings.
@@ -88,6 +88,27 @@ A raw user `.pptx` never drives rendering. It may be accompanied by a manifest
 with `base_style` or sufficient explicit HTML style/layout tokens, but the
 PowerPoint master and layouts are not used. Prefer a template directory for new
 custom styles.
+
+The `kami` preset adapts the restrained editorial principles published by
+[`tw93/Kami`](https://github.com/tw93/Kami). See
+`references/kami-acknowledgement.md` for the special thanks and MIT notice.
+It also exposes an AI-selectable HTML visual catalog in
+`assets/templates/kami/catalog.json`. Select by communication job rather than
+appearance:
+
+| Communication job | Template |
+|---|---|
+| Bounded systems or a dense system landscape | `architecture`, `architecture-board` |
+| Process, decisions, states, or handoffs | `flowchart`, `state-machine`, `swimlane` |
+| Time-ordered interactions or milestones | `sequence`, `timeline` |
+| Hierarchy, layers, data entities, or classes | `tree`, `layer-stack`, `er`, `class` |
+| Positioning or overlap | `quadrant`, `venn` |
+| Comparison, trend, composition, market range, or cumulative bridge | `bar-chart`, `line-chart`, `donut-chart`, `candlestick`, `waterfall` |
+
+Use `role: visual` with structured `visual.items` and `visual.connections` for
+diagram templates. Use `role: chart` with structured `chart` data for chart
+templates. Keep ordinary diagrams near nine nodes; use `architecture-board`
+only when grouped density is itself the point.
 
 ## Commands
 
