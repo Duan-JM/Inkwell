@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Duan-JM/Inkwell/skills/pptx/references/deck-schema.json",
-  "title": "Inkwell PPTX Brief",
+  "title": "Inkwell Slide Design Brief",
   "type": "object",
   "additionalProperties": false,
   "required": ["title", "slides"],
@@ -126,6 +126,14 @@
         "image": {
           "$ref": "#/$defs/image"
         },
+        "images": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/image"
+          }
+        },
         "quote": {
           "type": "string"
         },
@@ -240,6 +248,20 @@
           "minLength": 1
         },
         "alt": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["screenshot", "photo", "document", "logo"]
+        },
+        "fit": {
+          "type": "string",
+          "enum": ["contain", "cover"]
+        },
+        "position": {
           "type": "string"
         }
       }

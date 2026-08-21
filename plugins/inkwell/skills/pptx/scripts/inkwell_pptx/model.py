@@ -77,6 +77,10 @@ class ChartSpec:
 class ImageSpec:
     src: str
     alt: str = ""
+    label: str = ""
+    kind: str = "screenshot"
+    fit: str = "contain"
+    position: str = "center center"
     path: Path | None = None
 
 
@@ -94,6 +98,7 @@ class SlideSpec:
     metrics: tuple[MetricSpec, ...] = ()
     chart: ChartSpec | None = None
     image: ImageSpec | None = None
+    images: tuple[ImageSpec, ...] = ()
     quote: str = ""
     attribution: str = ""
     caption: str = ""
@@ -218,6 +223,7 @@ def _parse_slide(value: Any, number: int, base_dir: Path) -> SlideSpec:
             "metrics",
             "chart",
             "image",
+            "images",
             "quote",
             "attribution",
             "caption",
@@ -232,6 +238,27 @@ def _parse_slide(value: Any, number: int, base_dir: Path) -> SlideSpec:
     metrics = tuple(_parse_metric(item, f"{where}.metrics[{i + 1}]") for i, item in enumerate(_optional_list(value, "metrics", where)))
     chart = _parse_chart(value.get("chart"), f"{where}.chart")
     image = _parse_image(value.get("image"), f"{where}.image", base_dir)
+    image_items: list[ImageSpec] = []
+    for index, item in enumerate(_optional_list(value, "images", where)):
+        parsed_image = _parse_image(
+            item,
+            f"{where}.images[{index + 1}]",
+            base_dir,
+        )
+        if parsed_image is None:
+            raise BriefError(f"{where}.images[{index + 1}] must be an image object")
+        image_items.append(parsed_image)
+    images = tuple(image_items)
+    if image and images:
+        raise BriefError(f"{where} must use image or images, not both")
+    if len(images) > 3:
+        raise BriefError(
+            f"{where}.images supports at most three panels; split dense evidence "
+            "across adjacent slides"
+        )
+    resolved_images = images or ((image,) if image else ())
+    if role == "image" and not resolved_images:
+        raise BriefError(f"{where} image slides require image or images")
 
     if role == "two-column" and columns and len(columns) != 2:
         raise BriefError(f"{where}.columns must contain exactly two blocks")
@@ -251,6 +278,7 @@ def _parse_slide(value: Any, number: int, base_dir: Path) -> SlideSpec:
         metrics=metrics,
         chart=chart,
         image=image,
+        images=resolved_images,
         quote=_optional_string(value, "quote"),
         attribution=_optional_string(value, "attribution"),
         caption=_optional_string(value, "caption"),
@@ -339,7 +367,11 @@ def _parse_image(value: Any, where: str, base_dir: Path) -> ImageSpec | None:
         return None
     if not isinstance(value, dict):
         raise BriefError(f"{where} must be an object")
-    _reject_unknown(value, {"src", "alt"}, where)
+    _reject_unknown(
+        value,
+        {"src", "alt", "label", "kind", "fit", "position"},
+        where,
+    )
     src = _required_string(value, "src", where)
     parsed = urlparse(src)
     if parsed.scheme or parsed.netloc:
@@ -354,7 +386,24 @@ def _parse_image(value: Any, where: str, base_dir: Path) -> ImageSpec | None:
     path = (resolved_base / path).resolve()
     if not path.is_relative_to(resolved_base):
         raise BriefError(f"{where}.src must stay within the brief directory")
-    return ImageSpec(src=src, alt=_optional_string(value, "alt"), path=path)
+    kind = _optional_string(value, "kind", "screenshot").lower()
+    if kind not in {"screenshot", "photo", "document", "logo"}:
+        raise BriefError(
+            f"{where}.kind must be screenshot, photo, document, or logo"
+        )
+    default_fit = "cover" if kind == "photo" else "contain"
+    fit = _optional_string(value, "fit", default_fit).lower()
+    if fit not in {"contain", "cover"}:
+        raise BriefError(f"{where}.fit must be contain or cover")
+    return ImageSpec(
+        src=src,
+        alt=_optional_string(value, "alt"),
+        label=_optional_string(value, "label"),
+        kind=kind,
+        fit=fit,
+        position=_optional_string(value, "position", "center center"),
+        path=path,
+    )
 
 
 def _optional_list(data: dict[str, Any], key: str, where: str) -> list[Any]:

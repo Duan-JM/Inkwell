@@ -11,7 +11,7 @@
       "name": "inkwell",
       "source": "./plugins/inkwell",
       "description": "Document workflow skills for drafting, PowerPoint, Word, review, and diagnosis.",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "category": "documents",
       "homepage": "https://github.com/Duan-JM/Inkwell"
     }

@@ -1,26 +1,25 @@
 ---
 name: pptx
-description: 'Creates PowerPoint, HTML, PDF, or Marp slide decks from an approved brief or complete requirements, with editable native PPTX when requested and coequal HTML/WeasyPrint/Marp paths. Use for "做 PPT / slide deck / PowerPoint / pptx / slide HTML / Marp". Not for Word documents or unresolved early-stage planning.'
+description: 'Designs slide decks as editable standalone HTML, then exports the approved design to PDF or image-based PowerPoint; also supports explicit Marp compatibility output. Use for "做 PPT / slide deck / PowerPoint / pptx / slide HTML / Marp". Not for editable PowerPoint elements, Word documents, or unresolved early-stage planning.'
 ---
 
 # PPTX
 
-Deliver the requested slide artifact whose narrative, visuals, and rendered output
-all meet the agreed brief. Native PPTX, standalone HTML, PDF via WeasyPrint, and
-Marp Markdown are first-class coequal paths.
+Deliver a reviewed HTML slide design whose narrative and visuals meet the agreed
+brief, then export that exact design for distribution. HTML is the only editable
+design surface. PDF and PPTX are derivatives, not parallel element renderers.
 
 ## Outcome Contract
 
-Path selection is explicit:
+The default workflow has two stages:
 
-- Editable PowerPoint requested: build native `.pptx`.
-- PDF fidelity requested: build through the HTML/WeasyPrint path.
-- Markdown slides requested: build Marp Markdown plus generated CSS.
-- Browser-viewable slides requested: build standalone HTML.
+1. Design: build standalone HTML, one PNG per page, and a contact sheet for review.
+2. Distribute: export the approved HTML to PDF or image-based PPTX.
 
-For native PPTX, text, shapes, and bar/line/donut charts should remain editable.
-For HTML, PDF, and Marp, preserve the same content, style tokens, chart theme, and
-semantic layouts instead of treating them as previews of another renderer.
+PPTX intentionally contains one full-slide image per page. Text, shapes, and
+charts are not editable in PowerPoint; edit the canonical HTML and export again.
+Use Marp Markdown plus generated CSS only when the user explicitly requests a
+Markdown-native deck.
 
 ## Production Contract
 
@@ -30,7 +29,10 @@ Before building, confirm or infer from an approved brief:
 - aspect ratio and template or brand constraints;
 - narrative arc and per-slide takeaway;
 - required data, citations, images, diagrams, and speaker notes;
-- whether the deck must be fully editable and whether PDF is also required.
+- whether PDF, image-based PPTX, or explicit Marp output is required.
+
+If editable PowerPoint elements are a hard requirement, state that this skill
+does not provide them instead of silently switching to a second renderer.
 
 If a consequential item is missing, hand off to `draft`.
 
@@ -39,25 +41,39 @@ If a consequential item is missing, hand off to `draft`.
 - Use the repository's existing presentation library and helpers when available.
 - Establish theme tokens once: page size, margins, grid, type scale, colors,
   chart palette, and reusable components.
-- Resolve templates through `brief.json -> style/template resolver -> shared
-  semantic layout model -> requested output`.
+- Resolve templates through `brief.json -> style/template resolver -> canonical
+  HTML design -> requested distribution output`.
 - Do not duplicate per-style renderer logic. Built-in styles live as JSON
   packages under `assets/templates/<style>/`.
 - Use one dominant idea per slide and a visible reading order.
+- Keep variable text in flex, grid, or normal document flow. Absolute positioning
+  is reserved for non-variable decoration; never put titles, body copy, metrics,
+  or screenshots in fixed clipping regions.
 - Prefer a chart, diagram, or structured comparison when it communicates faster
   than prose. Do not decorate slides with meaningless graphics.
 - Keep data labels, units, time ranges, sources, and legends unambiguous.
 - Preserve aspect ratio when placing images; crop deliberately, never stretch.
-- Keep text and major shapes editable unless the user approves rasterization.
+- Assign an image job before placement. Product screenshots and documents use
+  stable padded `contain` frames; photos may use `cover` with an intentional
+  focal position.
+- Use one primary evidence shape per slide. Keep screenshot comparisons to two
+  readable panels when possible and never more than three; split denser evidence
+  across adjacent slides instead of shrinking a montage.
+- Keep the HTML design editable; PPTX export is intentionally rasterized.
 - Avoid overflow, clipped text, accidental overlap, stranded headings, and tiny
   footnotes used to hide excess content.
 
 ## Verification
 
 Run the deterministic verifier for the chosen artifact unless the user explicitly
-requests otherwise. PPTX verification reopens the deck, HTML checks sections and
-no scripts, PDF checks actual PDF structure/page count, and Marp checks
-frontmatter, slide separators, and the sibling CSS theme.
+requests otherwise. HTML checks metadata, sections, and no scripts. PDF checks
+actual PDF structure and page count. PPTX verification requires exactly one
+full-slide image per page. Marp checks frontmatter, separators, and sibling CSS.
+
+The `design` command writes `<stem>-visual/page-NN.png` plus the contact sheet.
+Inspect every page PNG at full size; the contact sheet alone is not approval.
+Check clipping and overlap, screenshot-label readability, title/body wrapping,
+alignment, density, and font consistency before exporting.
 
 ## Template Precedence
 
@@ -68,9 +84,10 @@ Templates merge in this order, with later values winning:
 3. Explicit `--template-manifest PATH`.
 4. Brief footer settings.
 
-A raw user `.pptx` is meaningful directly only for native PPTX output. For HTML,
-PDF, or Marp, require a manifest with `base_style` or sufficient explicit style
-tokens; do not claim to extract a faithful CSS/Marp theme from PPTX masters.
+A raw user `.pptx` never drives rendering. It may be accompanied by a manifest
+with `base_style` or sufficient explicit HTML style/layout tokens, but the
+PowerPoint master and layouts are not used. Prefer a template directory for new
+custom styles.
 
 ## Commands
 
@@ -78,9 +95,11 @@ tokens; do not claim to extract a faithful CSS/Marp theme from PPTX masters.
 python3 -m pip install -r skills/pptx/requirements.txt
 python3 skills/pptx/scripts/pptx.py list-templates
 python3 skills/pptx/scripts/pptx.py inspect template.pptx --json
-python3 skills/pptx/scripts/pptx.py build brief.json --template editorial --format pptx --output deck.pptx
-python3 skills/pptx/scripts/pptx.py build brief.json --template business --format html --output deck.html
-python3 skills/pptx/scripts/pptx.py build brief.json --template technical --format pdf --output deck.pdf
+python3 skills/pptx/scripts/pptx.py design brief.json --template business --output deck.html
+python3 skills/pptx/scripts/pptx.py export deck.html --format pdf --output deck.pdf
+python3 skills/pptx/scripts/pptx.py export deck.html --format pptx --output deck.pptx
+# Compatibility commands:
+python3 skills/pptx/scripts/pptx.py build brief.json --template editorial --format html --output deck.html
 python3 skills/pptx/scripts/pptx.py build brief.json --template editorial --format marp --output deck.md
 python3 skills/pptx/scripts/pptx.py verify deck.pptx --brief brief.json
 ```
@@ -93,5 +112,7 @@ marp --theme deck.css deck.md --pdf
 
 ## Output
 
-State the generated file paths, slide count, format, and any unresolved limitations.
-Do not claim completion when rendering or required content is missing.
+State the HTML, page-visual directory, contact sheet, and exported file paths,
+slide count, format, and any unresolved limitations. Explicitly state that PPTX
+elements are not editable. Do not claim completion when rendering, page-level
+visual review, or required content is missing.

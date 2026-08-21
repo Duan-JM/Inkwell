@@ -130,12 +130,12 @@ def resolve_template(
 
     sidecar = discover_sidecar(path)
     manifest = _load_manifest_stack(sidecar, manifest_path)
-    if output_format != "pptx" and not _manifest_sufficient_for_non_native(manifest):
+    if not _manifest_sufficient_for_non_native(manifest):
         raise TemplateError(
-            "Raw .pptx templates are supported directly only for --format pptx. "
-            "For html, pdf, or marp, provide a sidecar <template>.inkwell.json "
-            "or --template-manifest with explicit style tokens or a base_style, "
-            "because Inkwell does not extract faithful CSS/Marp themes from PPTX."
+            "A raw .pptx cannot define the canonical HTML design. Provide a "
+            "sidecar <template>.inkwell.json or --template-manifest with explicit "
+            "style/layout tokens or a base_style. The PowerPoint master itself "
+            "is not used during export."
         )
 
     base_style = str(manifest.get("base_style", DEFAULT_USER_BASE_STYLE))
@@ -143,9 +143,9 @@ def resolve_template(
     name = str(manifest.get("name", path.stem))
     package = TemplatePackage(
         name=name,
-        kind="pptx",
+        kind="manifest",
         source_dir=package.source_dir,
-        base_pptx=path,
+        base_pptx=None,
         style=package.style,
         elements=package.elements,
         charts=package.charts,

@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import sys
 import unittest
+from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ if str(ROOT / "scripts") not in sys.path:
 
 from inkwell_pptx.cli import main as cli_main
 from inkwell_pptx.model import BriefError, parse_brief
-from inkwell_pptx.pptxlib import require_python_pptx
+from inkwell_pptx.pptxlib import require_pypdf, require_python_pptx
 from inkwell_pptx.renderers import _svg_bar
 from inkwell_pptx.templates import ASSETS_DIR, list_templates, resolve_template
 from inkwell_pptx.verify import verify_artifact
@@ -187,7 +188,7 @@ class PptxSystemTest(unittest.TestCase):
         self.assertTrue(output.read_bytes().startswith(b"%PDF-"))
         verify_artifact(output)
 
-    def test_native_chart_generation(self) -> None:
+    def test_pptx_uses_full_slide_images(self) -> None:
         brief = self.write_json("chart.json", CHART_BRIEF)
         output = self.workdir / "chart.pptx"
         code, _out, err = self.run_cli(
@@ -205,13 +206,23 @@ class PptxSystemTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         pptx = require_python_pptx()
         presentation = pptx.Presentation(str(output))
+        picture_type = pptx.enum.shapes.MSO_SHAPE_TYPE.PICTURE
         chart_count = sum(
             1
             for slide in presentation.slides
             for shape in slide.shapes
             if getattr(shape, "has_chart", False)
         )
-        self.assertGreaterEqual(chart_count, 3)
+        self.assertEqual(chart_count, 0)
+        for slide in presentation.slides:
+            pictures = [
+                shape for shape in slide.shapes
+                if getattr(shape, "shape_type", None) == picture_type
+            ]
+            self.assertEqual(len(pictures), 1)
+            self.assertEqual(int(pictures[0].width), int(presentation.slide_width))
+            self.assertEqual(int(pictures[0].height), int(presentation.slide_height))
+        self.assertEqual(verify_artifact(output)["mode"], "raster")
 
     def test_user_template_with_manifest(self) -> None:
         template = self.write_template_pptx()
@@ -245,48 +256,151 @@ class PptxSystemTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         verify_artifact(output)
 
-    def test_inference_and_safe_blank_fallback(self) -> None:
-        template = self.write_template_pptx()
+    def test_design_then_export_uses_edited_html(self) -> None:
+        brief = self.write_json("brief.json", BASE_BRIEF)
+        design = self.workdir / "deck.html"
+        code, out, err = self.run_cli(
+            [
+                "design",
+                str(brief),
+                "--template",
+                "business",
+                "--output",
+                str(design),
+            ]
+        )
+        self.assertEqual(code, 0, err)
+        preview = self.workdir / "deck.preview.png"
+        self.assertTrue(preview.is_file())
+        visual_dir = self.workdir / "deck-visual"
+        self.assertTrue((visual_dir / "page-01.png").is_file())
+        self.assertTrue((visual_dir / "page-02.png").is_file())
+        self.assertEqual(
+            [path.name for path in sorted(visual_dir.glob("page-*.png"))],
+            ["page-01.png", "page-02.png"],
+        )
+        self.assertIn("Preview:", out)
+
+        edited = design.read_text(encoding="utf-8").replace("Why now", "Why now edited")
+        design.write_text(edited, encoding="utf-8")
+        pdf_output = self.workdir / "deck.pdf"
+        pptx_output = self.workdir / "deck.pptx"
+        for output_format, output in (("pdf", pdf_output), ("pptx", pptx_output)):
+            code, _out, err = self.run_cli(
+                [
+                    "export",
+                    str(design),
+                    "--format",
+                    output_format,
+                    "--output",
+                    str(output),
+                ]
+            )
+            self.assertEqual(code, 0, f"{output_format}: {err}")
+            self.assertEqual(verify_artifact(output)["slides"], len(BASE_BRIEF["slides"]))
+        reader = require_pypdf().PdfReader(str(pdf_output))
+        pdf_text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        self.assertIn("Why now edited", pdf_text)
+
+    def test_cover_uses_flow_layout_for_variable_content(self) -> None:
         brief_data = {
-            "title": "Metrics",
+            "title": "Cover overflow",
             "slides": [
                 {
-                    "role": "metrics",
-                    "title": "Operational snapshot",
-                    "metrics": [
-                        {"label": "NPS", "value": "62", "delta": "+4"},
-                        {"label": "ARR", "value": "$8.1M", "delta": "+11%"},
+                    "role": "cover",
+                    "title": "A cover with variable content",
+                    "subtitle": "The lead line remains visible",
+                    "body": [
+                        "First supporting line",
+                        "Second supporting line",
+                        "Third supporting line",
                     ],
                 }
             ],
         }
-        brief = self.write_json("metrics.json", brief_data)
-        output = self.workdir / "fallback.pptx"
+        brief = self.write_json("cover.json", brief_data)
+        output = self.workdir / "cover.html"
         code, _out, err = self.run_cli(
             [
                 "build",
                 str(brief),
                 "--template",
-                str(template),
+                "business",
                 "--format",
-                "pptx",
+                "html",
                 "--output",
                 str(output),
             ]
         )
         self.assertEqual(code, 0, err)
-        verify_artifact(output)
+        html = output.read_text(encoding="utf-8")
+        section = html.split("<section", 1)[1].split("</section>", 1)[0]
+        self.assertIn('class="slide-content cover-stack"', section)
+        self.assertNotIn('class="region', section)
 
-    def test_raw_pptx_requires_manifest_for_html(self) -> None:
-        template = self.write_template_pptx()
-        brief = self.write_json("brief.json", BASE_BRIEF)
-        output = self.workdir / "raw.html"
+    def test_image_slide_supports_readable_panel_grid(self) -> None:
+        for name, color in (("before.png", "#2255CC"), ("after.png", "#19A0A3")):
+            Image.new("RGB", (600, 900), color).save(self.workdir / name)
+        brief_data = {
+            "title": "Screenshot panels",
+            "slides": [
+                {
+                    "role": "image",
+                    "title": "Two states stay readable",
+                    "images": [
+                        {"src": "before.png", "alt": "Before state"},
+                        {"src": "after.png", "alt": "After state"},
+                    ],
+                    "caption": "Before and after",
+                }
+            ],
+        }
+        brief = self.write_json("panels.json", brief_data)
+        output = self.workdir / "panels.html"
         code, _out, err = self.run_cli(
             [
                 "build",
                 str(brief),
                 "--template",
-                str(template),
+                "business",
+                "--format",
+                "html",
+                "--output",
+                str(output),
+            ]
+        )
+        self.assertEqual(code, 0, err)
+        html = output.read_text(encoding="utf-8")
+        self.assertIn('class="media-grid panels-2"', html)
+        self.assertEqual(html.count('class="screenshot-frame"'), 2)
+
+    def test_image_slide_rejects_unreadable_panel_count(self) -> None:
+        for index in range(4):
+            Image.new("RGB", (600, 900), "#2255CC").save(
+                self.workdir / f"panel-{index}.png"
+            )
+        brief = self.write_json(
+            "too-many-panels.json",
+            {
+                "title": "Dense evidence",
+                "slides": [
+                    {
+                        "role": "image",
+                        "title": "Too many panels",
+                        "images": [
+                            {"src": f"panel-{index}.png"} for index in range(4)
+                        ],
+                    }
+                ],
+            },
+        )
+        output = self.workdir / "too-many-panels.html"
+        code, _out, err = self.run_cli(
+            [
+                "build",
+                str(brief),
+                "--template",
+                "business",
                 "--format",
                 "html",
                 "--output",
@@ -294,8 +408,29 @@ class PptxSystemTest(unittest.TestCase):
             ]
         )
         self.assertEqual(code, 2)
-        self.assertIn("Raw .pptx templates", err)
-        self.assertFalse(output.exists())
+        self.assertIn("supports at most three panels", err)
+
+    def test_raw_pptx_requires_html_style_manifest_for_every_format(self) -> None:
+        template = self.write_template_pptx()
+        brief = self.write_json("brief.json", BASE_BRIEF)
+        for output_format in ("html", "pdf", "pptx", "marp"):
+            suffix = "md" if output_format == "marp" else output_format
+            output = self.workdir / f"raw.{suffix}"
+            code, _out, err = self.run_cli(
+                [
+                    "build",
+                    str(brief),
+                    "--template",
+                    str(template),
+                    "--format",
+                    output_format,
+                    "--output",
+                    str(output),
+                ]
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("canonical HTML design", err)
+            self.assertFalse(output.exists())
 
     def test_malformed_brief(self) -> None:
         brief = self.write_json("bad.json", {"title": "Missing slides"})

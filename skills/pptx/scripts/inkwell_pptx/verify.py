@@ -33,14 +33,39 @@ def verify_pptx(path: Path, brief: DeckSpec | None = None) -> dict[str, Any]:
         raise VerificationError(f"PPTX artifact not found: {path}")
     pptx = require_python_pptx()
     presentation = pptx.Presentation(str(path))
+    picture_type = pptx.enum.shapes.MSO_SHAPE_TYPE.PICTURE
     slide_count = len(presentation.slides)
     _expect_count(slide_count, brief, "PPTX")
+    raster_slides = 0
 
     for index, slide in enumerate(presentation.slides, start=1):
         text = "\n".join(shape.text for shape in slide.shapes if getattr(shape, "has_text_frame", False))
         if not text.strip():
-            raise VerificationError(f"PPTX slide {index} has no non-empty text")
-        if brief is not None and brief.slides[index - 1].title not in text:
+            pictures = [
+                shape for shape in slide.shapes
+                if getattr(shape, "shape_type", None) == picture_type
+            ]
+            if len(pictures) != 1:
+                raise VerificationError(
+                    f"PPTX slide {index} must contain text or one full-slide image"
+                )
+            picture = pictures[0]
+            if (
+                int(picture.left) != 0
+                or int(picture.top) != 0
+                or int(picture.width) != int(presentation.slide_width)
+                or int(picture.height) != int(presentation.slide_height)
+            ):
+                raise VerificationError(
+                    f"PPTX slide {index} image does not cover the full slide"
+                )
+            if brief is not None and picture.name != brief.slides[index - 1].title:
+                raise VerificationError(
+                    f"PPTX slide {index} image is not labeled with expected title "
+                    f"{brief.slides[index - 1].title!r}"
+                )
+            raster_slides += 1
+        elif brief is not None and brief.slides[index - 1].title not in text:
             raise VerificationError(
                 f"PPTX slide {index} is missing expected title "
                 f"{brief.slides[index - 1].title!r}"
@@ -49,6 +74,7 @@ def verify_pptx(path: Path, brief: DeckSpec | None = None) -> dict[str, Any]:
             if not (
                 getattr(shape, "has_text_frame", False)
                 or getattr(shape, "has_chart", False)
+                or getattr(shape, "shape_type", None) == picture_type
             ):
                 continue
             left = int(getattr(shape, "left", 0))
@@ -65,7 +91,8 @@ def verify_pptx(path: Path, brief: DeckSpec | None = None) -> dict[str, Any]:
             if not rel.rId:
                 raise VerificationError(f"PPTX slide {index} has an invalid relationship")
 
-    return {"format": "pptx", "slides": slide_count, "ok": True}
+    mode = "raster" if raster_slides == slide_count else "native"
+    return {"format": "pptx", "slides": slide_count, "mode": mode, "ok": True}
 
 
 def verify_html(path: Path, brief: DeckSpec | None = None) -> dict[str, Any]:
@@ -76,18 +103,43 @@ def verify_html(path: Path, brief: DeckSpec | None = None) -> dict[str, Any]:
     parser.feed(text)
     if parser.script_count:
         raise VerificationError("HTML deck must not include runtime <script> tags")
+    for name in (
+        "inkwell-slide-width-in",
+        "inkwell-slide-height-in",
+        "inkwell-slide-count",
+    ):
+        if name not in parser.meta:
+            raise VerificationError(f"HTML deck is missing {name!r} metadata")
     if parser.section_count == 0:
         raise VerificationError("HTML deck has no slide <section> elements")
+    try:
+        declared_count = int(parser.meta["inkwell-slide-count"])
+        width = float(parser.meta["inkwell-slide-width-in"])
+        height = float(parser.meta["inkwell-slide-height-in"])
+    except ValueError as exc:
+        raise VerificationError("HTML deck metadata contains invalid numeric values") from exc
+    if declared_count != parser.section_count:
+        raise VerificationError(
+            f"HTML declared slide count {declared_count} != section count "
+            f"{parser.section_count}"
+        )
+    if width <= 0 or height <= 0:
+        raise VerificationError("HTML slide dimensions must be positive")
     _expect_count(parser.section_count, brief, "HTML")
-    if not parser.nonempty_sections:
-        raise VerificationError("HTML deck sections contain no non-empty text")
+    if parser.nonempty_sections != parser.section_count:
+        raise VerificationError("Every HTML slide must contain non-empty text")
     if brief is not None:
         for index, slide in enumerate(brief.slides):
             if slide.title not in parser.section_texts[index]:
                 raise VerificationError(
                     f"HTML slide {index + 1} is missing expected title {slide.title!r}"
                 )
-    return {"format": "html", "slides": parser.section_count, "ok": True}
+    return {
+        "format": "html",
+        "slides": parser.section_count,
+        "slide_size": {"width_in": width, "height_in": height},
+        "ok": True,
+    }
 
 
 def verify_pdf(path: Path, brief: DeckSpec | None = None) -> dict[str, Any]:
@@ -150,8 +202,15 @@ class _DeckHTMLParser(HTMLParser):
         self._current_text: list[str] = []
         self.nonempty_sections = 0
         self.section_texts: list[str] = []
+        self.meta: dict[str, str] = {}
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag.lower() == "meta":
+            name = attributes.get("name")
+            content = attributes.get("content")
+            if name and content is not None:
+                self.meta[name] = content
         if tag.lower() == "script":
             self.script_count += 1
         if tag.lower() == "section":

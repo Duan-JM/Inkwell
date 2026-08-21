@@ -70,7 +70,16 @@ def require_weasyprint() -> ModuleType:
         return importlib.import_module("weasyprint")
     except ImportError as exc:
         raise DependencyError(
-            f"WeasyPrint is required for --format pdf. {INSTALL_HINT}"
+            f"WeasyPrint is required for HTML preview, PDF, and PPTX export. {INSTALL_HINT}"
+        ) from exc
+
+
+def require_pdfium() -> ModuleType:
+    try:
+        return importlib.import_module("pypdfium2")
+    except ImportError as exc:
+        raise DependencyError(
+            f"pypdfium2 is required for preview images and PPTX export. {INSTALL_HINT}"
         ) from exc
 
 

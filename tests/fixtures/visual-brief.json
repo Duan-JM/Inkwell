@@ -1,0 +1,91 @@
+{
+  "title": "Inkwell Visual Review",
+  "subtitle": "Canonical HTML design",
+  "language": "en",
+  "footer": {
+    "enabled": true,
+    "text": "Inkwell visual fixture",
+    "page_numbers": true
+  },
+  "slides": [
+    {
+      "role": "cover",
+      "eyebrow": "DESIGN SYSTEM",
+      "title": "One design source, consistent distribution",
+      "subtitle": "Review HTML first, then export the approved result.",
+      "body": [
+        "Variable-height supporting copy stays in document flow.",
+        "Nothing is hidden inside a fixed title or subtitle box."
+      ]
+    },
+    {
+      "role": "metrics",
+      "title": "A deliberately long assertion verifies title wrapping without clipping",
+      "metrics": [
+        {
+          "label": "Design source",
+          "value": "1",
+          "delta": "HTML"
+        },
+        {
+          "label": "Exports",
+          "value": "2",
+          "delta": "PDF + PPTX"
+        },
+        {
+          "label": "Renderers",
+          "value": "1",
+          "delta": "shared"
+        }
+      ],
+      "body": "The contact sheet exposes hierarchy, density, and cross-slide rhythm."
+    },
+    {
+      "role": "chart",
+      "title": "Every distribution format starts from the reviewed HTML",
+      "caption": "Illustrative consistency score",
+      "chart": {
+        "type": "bar",
+        "categories": [
+          "HTML",
+          "PDF",
+          "PPTX"
+        ],
+        "series": [
+          {
+            "name": "Consistency",
+            "values": [
+              100,
+              100,
+              100
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "role": "image",
+      "title": "Screenshot evidence uses explicit readable panels",
+      "images": [
+        {
+          "src": "visual-before.svg",
+          "alt": "Before workflow",
+          "label": "Before",
+          "kind": "screenshot"
+        },
+        {
+          "src": "visual-after.svg",
+          "alt": "After workflow",
+          "label": "After",
+          "kind": "screenshot"
+        }
+      ],
+      "caption": "Two dense interfaces remain separate instead of being flattened into one montage."
+    },
+    {
+      "role": "close",
+      "title": "Edit the HTML, review the preview, export when ready",
+      "body": "PowerPoint is a faithful distribution container rather than a second design system."
+    }
+  ]
+}

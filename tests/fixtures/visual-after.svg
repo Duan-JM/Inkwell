@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600">
+  <rect width="900" height="600" fill="#eef7f7"/>
+  <rect x="28" y="28" width="844" height="72" rx="12" fill="#0f766e"/>
+  <rect x="28" y="124" width="260" height="448" rx="12" fill="#ccfbf1"/>
+  <rect x="314" y="124" width="558" height="198" rx="12" fill="#ffffff"/>
+  <rect x="314" y="346" width="558" height="226" rx="12" fill="#ffffff"/>
+  <text x="60" y="74" fill="#ffffff" font-family="sans-serif" font-size="30">LogPilot workflow</text>
+  <text x="342" y="174" fill="#134e4a" font-family="sans-serif" font-size="24">Guided revision flow</text>
+</svg>

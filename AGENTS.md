@@ -28,11 +28,20 @@ make package
 
 - Edit files under `skills/`, then run `make regenerate`.
 - Keep adaptive decisions in skills and deterministic checks in scripts.
-- For `pptx`, keep native PPTX, standalone HTML, PDF via WeasyPrint, and Marp
-  Markdown/CSS as coequal rendering paths fed by the same style tokens and
-  semantic layout model.
-- Raw user `.pptx` templates may drive native PPTX directly. For HTML, PDF, and
-  Marp, require an explicit Inkwell manifest or built-in style; never pretend to
+- For `pptx`, treat standalone HTML as the canonical editable design. PDF and
+  image-based PPTX are distribution exports of that exact HTML rendering.
+- Keep PPTX slides intentionally non-editable: one full-slide image per page
+  preserves the approved design without maintaining a second element renderer.
+- Keep variable slide content in normal flow, flex, or grid; never put titles,
+  body copy, metrics, or screenshots in fixed absolute regions.
+- Treat screenshots as explicit evidence slots: use `contain`, no more than
+  three panels per slide, and split dense evidence rather than shrinking it.
+- Visual sign-off requires every generated page PNG at full size. A contact
+  sheet is navigation evidence, not sufficient review.
+- Marp is an explicit compatibility output, not part of the default
+  design-to-distribution workflow.
+- Raw user `.pptx` files never drive rendering. Require an Inkwell sidecar with a
+  built-in `base_style` or explicit HTML style/layout tokens; never pretend to
   extract a faithful web theme from arbitrary PowerPoint masters.
 - Every skill description must state both its trigger and its exclusion boundary.
 - Keep `skills/RESOLVER.md` synchronized with skill names and routing.

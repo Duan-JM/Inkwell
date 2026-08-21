@@ -1,24 +1,23 @@
-"""Render the shared semantic deck model to PPTX, HTML, PDF, and Marp."""
+"""Render one canonical HTML deck to preview, PDF, PPTX, and optional Marp."""
 
 from __future__ import annotations
 
 import base64
-from html import escape
+from html import escape, unescape
 import math
 import mimetypes
 from pathlib import Path
+import re
+import tempfile
 from typing import Any
 
 from .model import ChartSpec, DeckSpec, SlideSpec, TextBlock
-from .pptxlib import require_python_pptx, require_weasyprint
-from .templates import TemplatePackage, select_pptx_layout
+from .pptxlib import require_pdfium, require_python_pptx, require_weasyprint
+from .templates import TemplatePackage
 
 
 class RenderError(RuntimeError):
     """Raised when a deck cannot be rendered."""
-
-
-Region = tuple[float, float, float, float]
 
 
 def render_deck(
@@ -40,29 +39,14 @@ def render_deck(
 
 
 def render_pptx(deck: DeckSpec, template: TemplatePackage, output_path: Path) -> None:
-    pptx = require_python_pptx()
-    presentation = (
-        pptx.Presentation(str(template.base_pptx))
-        if template.base_pptx
-        else pptx.Presentation()
+    html = build_html_document(deck, template)
+    render_pptx_from_html(
+        html,
+        output_path,
+        template.slide_size,
+        base_url=_deck_base_url(deck),
+        slide_titles=tuple(slide.title for slide in deck.slides),
     )
-    _clear_slides(presentation)
-    if not template.base_pptx:
-        width, height = template.slide_size
-        presentation.slide_width = _emu(width)
-        presentation.slide_height = _emu(height)
-
-    for index, slide_spec in enumerate(deck.slides, start=1):
-        layout = (
-            select_pptx_layout(presentation, template, slide_spec.role)
-            if template.base_pptx
-            else _default_blank_layout(presentation)
-        )
-        slide = presentation.slides.add_slide(layout)
-        _render_native_slide(presentation, slide, deck, slide_spec, template, index)
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    presentation.save(str(output_path))
 
 
 def render_html(deck: DeckSpec, template: TemplatePackage, output_path: Path) -> None:
@@ -71,14 +55,106 @@ def render_html(deck: DeckSpec, template: TemplatePackage, output_path: Path) ->
 
 
 def render_pdf(deck: DeckSpec, template: TemplatePackage, output_path: Path) -> None:
+    html = build_html_document(deck, template)
+    render_pdf_from_html(html, output_path, base_url=_deck_base_url(deck))
+
+
+def render_pdf_from_html(
+    html: str,
+    output_path: Path,
+    *,
+    base_url: str,
+) -> None:
     weasyprint = require_weasyprint()
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    base_url = str(deck.source_path.parent if deck.source_path else Path.cwd())
-    html = build_html_document(deck, template)
     try:
-        weasyprint.HTML(string=html, base_url=base_url).write_pdf(str(output_path))
+        document = weasyprint.HTML(string=html, base_url=base_url).render()
+        expected_pages = len(_slide_titles_from_html(html))
+        actual_pages = len(document.pages)
+        if expected_pages and actual_pages != expected_pages:
+            raise RenderError(
+                "HTML layout fragmented across pages: "
+                f"expected {expected_pages}, rendered {actual_pages}. "
+                "Split dense content or reduce its flow layout."
+            )
+        document.write_pdf(str(output_path))
     except OSError as exc:
         raise RenderError(f"WeasyPrint failed to write PDF: {exc}") from exc
+
+
+def render_pdf_from_html_file(html_path: Path, output_path: Path) -> None:
+    if not html_path.is_file():
+        raise RenderError(f"HTML design source not found: {html_path}")
+    render_pdf_from_html(
+        html_path.read_text(encoding="utf-8"),
+        output_path,
+        base_url=str(html_path.resolve().parent),
+    )
+
+
+def render_pptx_from_html_file(html_path: Path, output_path: Path) -> None:
+    if not html_path.is_file():
+        raise RenderError(f"HTML design source not found: {html_path}")
+    html = html_path.read_text(encoding="utf-8")
+    render_pptx_from_html(
+        html,
+        output_path,
+        _slide_size_from_html(html),
+        base_url=str(html_path.resolve().parent),
+        slide_titles=_slide_titles_from_html(html),
+    )
+
+
+def render_pptx_from_html(
+    html: str,
+    output_path: Path,
+    slide_size: tuple[float, float],
+    *,
+    base_url: str,
+    slide_titles: tuple[str, ...] = (),
+) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="inkwell-pptx-") as temp_dir:
+        temp_root = Path(temp_dir)
+        pdf_path = temp_root / "deck.pdf"
+        render_pdf_from_html(html, pdf_path, base_url=base_url)
+        page_images = _render_pdf_pages(pdf_path, temp_root / "pages", scale=2.0)
+        _write_raster_pptx(
+            page_images,
+            output_path,
+            slide_size,
+            slide_titles=slide_titles,
+        )
+
+
+def render_preview_from_html_file(
+    html_path: Path,
+    output_path: Path,
+    visual_dir: Path | None = None,
+) -> Path:
+    if not html_path.is_file():
+        raise RenderError(f"HTML design source not found: {html_path}")
+    html = html_path.read_text(encoding="utf-8")
+    visual_dir = visual_dir or html_path.with_name(f"{html_path.stem}-visual")
+    if visual_dir.is_dir():
+        for stale_page in visual_dir.glob("page-*.png"):
+            stale_page.unlink()
+    with tempfile.TemporaryDirectory(prefix="inkwell-preview-") as temp_dir:
+        temp_root = Path(temp_dir)
+        pdf_path = temp_root / "preview.pdf"
+        render_pdf_from_html(
+            html,
+            pdf_path,
+            base_url=str(html_path.resolve().parent),
+        )
+        page_images = _render_pdf_pages(
+            pdf_path,
+            visual_dir,
+            scale=1.5,
+            filename_pattern="page-{index:02d}.png",
+        )
+        _write_contact_sheet(page_images, output_path)
+    return visual_dir
 
 
 def render_marp(deck: DeckSpec, template: TemplatePackage, output_path: Path) -> None:
@@ -89,6 +165,7 @@ def render_marp(deck: DeckSpec, template: TemplatePackage, output_path: Path) ->
 
 
 def build_html_document(deck: DeckSpec, template: TemplatePackage) -> str:
+    width, height = template.slide_size
     slides = "\n".join(
         _html_slide(deck, slide, template, index)
         for index, slide in enumerate(deck.slides, start=1)
@@ -100,6 +177,9 @@ def build_html_document(deck: DeckSpec, template: TemplatePackage) -> str:
             "<head>",
             '<meta charset="utf-8">',
             '<meta name="viewport" content="width=device-width, initial-scale=1">',
+            f'<meta name="inkwell-slide-width-in" content="{width:.3f}">',
+            f'<meta name="inkwell-slide-height-in" content="{height:.3f}">',
+            f'<meta name="inkwell-slide-count" content="{len(deck.slides)}">',
             f"<title>{escape(deck.title)}</title>",
             "<style>",
             build_html_css(template),
@@ -117,6 +197,11 @@ def build_html_document(deck: DeckSpec, template: TemplatePackage) -> str:
 
 def build_html_css(template: TemplatePackage) -> str:
     width, height = template.slide_size
+    title_points = float(template.style.get("type_scale", {}).get("title", 40))
+    accent_rule = template.elements.get("shapes", {}).get("accent_rule", {})
+    card = template.elements.get("shapes", {}).get("card", {})
+    accent_height = float(accent_rule.get("height_in", 0.04))
+    card_radius = float(card.get("radius_in", 0.08))
     return f"""
 :root {{
 {_css_variables(template)}
@@ -130,71 +215,131 @@ body {{ font-family: var(--font-body); color: var(--color-text); }}
   position: relative;
   width: {width:.3f}in;
   height: {height:.3f}in;
-  overflow: hidden;
+  padding: .48in .68in .20in;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
   background: var(--color-background);
   color: var(--color-text);
+  page-break-inside: avoid;
+  break-inside: avoid;
   page-break-after: always;
   break-after: page;
 }}
+.slide::before {{
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: {accent_height:.3f}in;
+  background: {_shape_color(template, "accent_rule", "fill", "accent")};
+}}
 .slide:last-child {{ page-break-after: auto; break-after: auto; }}
-.region {{ position: absolute; overflow: hidden; }}
-.eyebrow {{ color: var(--color-accent-alt); font-size: var(--size-eyebrow); text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }}
+.eyebrow {{ {_html_text_style(template, "eyebrow", "eyebrow", "accent")} }}
 h1, h2, h3, p {{ margin: 0; }}
-h1 {{ font-family: var(--font-heading); font-size: var(--size-title); line-height: 1.02; color: var(--color-text); }}
-.section h1 {{ font-size: var(--size-section-title); }}
-.subtitle {{ margin-top: .10in; color: var(--color-muted); font-size: var(--size-subtitle); line-height: 1.25; }}
-.body, .body li {{ font-size: var(--size-body); line-height: 1.38; }}
+figure {{ margin: 0; }}
+h1 {{ {_html_text_style(template, "title", "title", "text")} line-height: 1.02; }}
+.title-long {{ font-size: {title_points * .84 / 72:.3f}in; line-height: 1.06; }}
+.title-xlong {{ font-size: {title_points * .72 / 72:.3f}in; line-height: 1.08; }}
+.slide-head {{ flex: 0 0 auto; max-width: 92%; }}
+.slide-head .eyebrow {{ margin-bottom: .08in; }}
+.slide-head .subtitle {{ margin-top: .10in; }}
+.section .slide-head h1 {{ font-size: var(--size-section-title); }}
+.slide-content {{ flex: 1 1 auto; min-height: 0; margin-top: .26in; }}
+.cover-stack, .section-stack, .statement-stack, .close-stack {{
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 76%;
+  margin-top: 0;
+  padding-bottom: .28in;
+}}
+.cover-stack .eyebrow, .section-stack .eyebrow {{ margin-bottom: .12in; }}
+.cover-stack .subtitle, .section-stack .subtitle {{ margin-top: .18in; }}
+.cover-meta {{ margin-top: .16in; display: flex; flex-direction: column; gap: .05in; }}
+.statement-stack {{ max-width: 82%; align-self: center; }}
+.statement-stack .body, .close-stack .body {{ margin-top: .24in; }}
+.content-grid {{
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(1.7in, 1fr);
+  gap: .30in;
+  align-items: start;
+}}
+.content-grid.single {{ grid-template-columns: minmax(0, 1fr); }}
+.two-column-grid, .comparison-grid {{
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .34in;
+  align-items: start;
+}}
+.column-block h2 {{ font-family: var(--font-heading); font-size: .25in; color: var(--color-muted); margin-bottom: .12in; }}
+.body, .body li {{ {_html_text_style(template, "body", "body", "text")} line-height: 1.38; }}
+.body p + p {{ margin-top: .08in; }}
 .body ul {{ margin: 0; padding-left: .25in; }}
-.small, .caption, .footer {{ color: var(--color-muted); font-size: var(--size-small); line-height: 1.3; }}
-.card {{ background: var(--color-surface); border: 1px solid var(--color-rule); border-radius: .08in; padding: .20in; }}
+.body li + li {{ margin-top: .05in; }}
+.subtitle {{ {_html_text_style(template, "subtitle", "subtitle", "muted")} line-height: 1.25; }}
+.small, .caption, .footer {{ {_html_text_style(template, "small", "small", "muted")} line-height: 1.3; }}
+.card {{
+  background: {_shape_color(template, "card", "fill", "surface")};
+  border: 1px solid {_shape_color(template, "card", "stroke", "rule")};
+  border-radius: {card_radius:.3f}in;
+  padding: .20in;
+}}
 .card h2 {{ font-family: var(--font-heading); font-size: .24in; margin-bottom: .10in; }}
+.metrics-stack {{ display: flex; flex-direction: column; gap: .24in; }}
+.metric-grid {{
+  display: flex;
+  gap: .14in;
+}}
+.metric-card {{ flex: 1 1 0; min-width: 0; min-height: 1.42in; }}
 .metric-value {{ font-family: var(--font-heading); font-size: var(--size-metric); line-height: 1; color: var(--color-accent); }}
 .metric-label {{ margin-top: .08in; color: var(--color-muted); font-size: var(--size-small); text-transform: uppercase; letter-spacing: .04em; }}
 .metric-delta {{ margin-top: .04in; font-size: var(--size-small); color: var(--color-accent-alt); }}
+.chart-stack {{ display: flex; flex-direction: column; min-height: 0; }}
+.media-stack {{ display: block; flex: 0 0 auto; min-height: auto; }}
+.chart-frame {{ flex: 1 1 auto; min-height: 0; }}
+.chart-frame svg {{ display: block; width: 100%; height: 100%; max-height: 4.15in; }}
 .quote-text {{ font-family: var(--font-heading); font-size: var(--size-quote); line-height: 1.14; }}
 .chart-svg text {{ font-family: var(--font-body); fill: var(--color-muted); }}
-.footer {{ position: absolute; left: 7%; right: 7%; bottom: .18in; display: flex; justify-content: space-between; }}
-img.fit {{ width: 100%; height: 100%; object-fit: contain; }}
+.media-grid {{
+  height: 4.10in;
+  display: flex;
+  gap: .14in;
+  align-items: stretch;
+}}
+.screenshot-frame {{
+  flex: 1 1 0;
+  min-width: 0;
+  height: 4.10in;
+  padding: .12in;
+  display: block;
+  page-break-inside: avoid;
+  break-inside: avoid;
+  overflow: hidden;
+  background: var(--color-surface);
+  border-radius: {card_radius:.3f}in;
+}}
+.screenshot-frame img {{ display: block; width: 100%; height: 3.68in; }}
+.fit-contain {{ object-fit: contain; }}
+.fit-cover {{ object-fit: cover; }}
+.media-label {{ flex: 0 0 auto; margin-top: .06in; text-align: center; }}
+.caption {{ flex: 0 0 auto; margin-top: .10in; }}
+.footer {{
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding-top: .12in;
+  display: flex;
+  justify-content: space-between;
+}}
 """.strip()
 
 
 def build_marp_css(template: TemplatePackage) -> str:
-    width, height = template.slide_size
-    return f"""
-/* @theme {template.theme_name} */
-@import 'default';
-:root {{
-{_css_variables(template)}
-}}
-section {{
-  position: relative;
-  width: {width:.3f}in;
-  height: {height:.3f}in;
-  overflow: hidden;
-  background: var(--color-background);
-  color: var(--color-text);
-  font-family: var(--font-body);
-  padding: 0;
-}}
-.region {{ position: absolute; overflow: hidden; }}
-.eyebrow {{ color: var(--color-accent-alt); font-size: var(--size-eyebrow); text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }}
-h1, h2, h3, p {{ margin: 0; }}
-h1 {{ font-family: var(--font-heading); font-size: var(--size-title); line-height: 1.02; color: var(--color-text); }}
-section.section h1 {{ font-size: var(--size-section-title); }}
-.subtitle {{ margin-top: .10in; color: var(--color-muted); font-size: var(--size-subtitle); line-height: 1.25; }}
-.body, .body li {{ font-size: var(--size-body); line-height: 1.38; }}
-.body ul {{ margin: 0; padding-left: .25in; }}
-.small, .caption, .footer {{ color: var(--color-muted); font-size: var(--size-small); line-height: 1.3; }}
-.card {{ background: var(--color-surface); border: 1px solid var(--color-rule); border-radius: .08in; padding: .20in; }}
-.card h2 {{ font-family: var(--font-heading); font-size: .24in; margin-bottom: .10in; }}
-.metric-value {{ font-family: var(--font-heading); font-size: var(--size-metric); line-height: 1; color: var(--color-accent); }}
-.metric-label {{ margin-top: .08in; color: var(--color-muted); font-size: var(--size-small); text-transform: uppercase; letter-spacing: .04em; }}
-.metric-delta {{ margin-top: .04in; font-size: var(--size-small); color: var(--color-accent-alt); }}
-.quote-text {{ font-family: var(--font-heading); font-size: var(--size-quote); line-height: 1.14; }}
-.chart-svg text {{ font-family: var(--font-body); fill: var(--color-muted); }}
-.footer {{ position: absolute; left: 7%; right: 7%; bottom: .18in; display: flex; justify-content: space-between; }}
-img.fit {{ width: 100%; height: 100%; object-fit: contain; }}
-""".strip() + "\n"
+    css = re.sub(r"(?<![\w-])\.slide(?![\w-])", "section", build_html_css(template))
+    return (
+        f"/* @theme {template.theme_name} */\n"
+        "@import 'default';\n"
+        f"{css}\n"
+    )
 
 
 def build_marp_markdown(deck: DeckSpec, template: TemplatePackage) -> str:
@@ -213,190 +358,6 @@ def build_marp_markdown(deck: DeckSpec, template: TemplatePackage) -> str:
         lines.append(f"<!-- _class: role-{slide.role} {slide.role} -->")
         lines.append(_html_slide_inner(deck, slide, template, index))
     return "\n".join(lines).rstrip() + "\n"
-
-
-def _render_native_slide(
-    presentation: Any,
-    slide: Any,
-    deck: DeckSpec,
-    slide_spec: SlideSpec,
-    template: TemplatePackage,
-    index: int,
-) -> None:
-    symbols = _pptx_symbols()
-    if template.kind != "pptx" or bool(template.manifest.get("apply_background")):
-        _add_background(presentation, slide, template, symbols)
-    _add_accent_rule(presentation, slide, template, symbols)
-    regions = _regions(template, slide_spec.role)
-    role = slide_spec.role
-
-    if role in {"cover", "section"}:
-        _add_text(slide, presentation, template, regions.get("eyebrow"), [slide_spec.eyebrow or deck.subtitle], "eyebrow", symbols)
-        _add_text(slide, presentation, template, regions.get("title"), [slide_spec.title], "title", symbols)
-        _add_text(slide, presentation, template, regions.get("subtitle") or regions.get("body"), _body_lines(slide_spec, include_subtitle=True), "subtitle", symbols)
-    elif role == "statement":
-        _add_text(slide, presentation, template, regions.get("title"), [slide_spec.title], "title", symbols)
-        _add_text(slide, presentation, template, regions.get("body"), _body_lines(slide_spec, include_subtitle=True), "body", symbols)
-    elif role in {"content", "close"}:
-        _add_text(slide, presentation, template, regions.get("title"), [slide_spec.title], "title", symbols)
-        _add_text(slide, presentation, template, regions.get("body"), _body_lines(slide_spec, include_subtitle=True), "body", symbols, bullet=len(slide_spec.body) > 1)
-        if slide_spec.takeaway and regions.get("aside"):
-            _add_card(slide, presentation, template, regions["aside"], symbols)
-            _add_text(slide, presentation, template, _inset(regions["aside"], 0.04), [slide_spec.takeaway], "small", symbols)
-    elif role == "two-column":
-        _add_text(slide, presentation, template, regions.get("title"), [slide_spec.title], "title", symbols)
-        columns = _two_blocks(slide_spec)
-        _render_native_block(slide, presentation, template, columns[0], regions.get("left_title"), regions.get("left_body"), symbols)
-        _render_native_block(slide, presentation, template, columns[1], regions.get("right_title"), regions.get("right_body"), symbols)
-    elif role == "comparison":
-        _add_text(slide, presentation, template, regions.get("title"), [slide_spec.title], "title", symbols)
-        blocks = _comparison_blocks(slide_spec)
-        for block, key in zip(blocks, ("left_card", "right_card")):
-            region = regions.get(key)
-            if region:
-                _add_card(slide, presentation, template, region, symbols)
-                inner = _inset(region, 0.035)
-                title_region = (inner[0], inner[1], inner[2], 0.12)
-                body_region = (inner[0], inner[1] + 0.13, inner[2], max(0.05, inner[3] - 0.13))
-                _render_native_block(slide, presentation, template, block, title_region, body_region, symbols)
-    elif role == "metrics":
-        _add_text(slide, presentation, template, regions.get("title"), [slide_spec.title], "title", symbols)
-        _render_native_metrics(slide, presentation, template, slide_spec, regions.get("metrics"), symbols)
-        _add_text(slide, presentation, template, regions.get("body"), _body_lines(slide_spec), "body", symbols)
-    elif role == "chart":
-        _add_text(slide, presentation, template, regions.get("title"), [slide_spec.title], "title", symbols)
-        if slide_spec.chart:
-            _add_native_chart(slide, presentation, template, slide_spec.chart, regions.get("chart"), symbols)
-        else:
-            _add_text(slide, presentation, template, regions.get("chart"), _body_lines(slide_spec), "body", symbols)
-        caption = slide_spec.caption or (slide_spec.chart.source if slide_spec.chart else "")
-        _add_text(slide, presentation, template, regions.get("caption"), [caption], "small", symbols)
-    elif role == "image":
-        _add_text(slide, presentation, template, regions.get("title"), [slide_spec.title], "title", symbols)
-        if slide_spec.image:
-            _add_native_image(slide, presentation, template, slide_spec, regions.get("image"), symbols)
-        _add_text(slide, presentation, template, regions.get("caption"), [slide_spec.caption], "small", symbols)
-    elif role == "quote":
-        quote = slide_spec.quote or slide_spec.title
-        _add_text(slide, presentation, template, regions.get("quote"), [quote], "quote", symbols)
-        _add_text(slide, presentation, template, regions.get("attribution"), [slide_spec.attribution], "small", symbols)
-
-    _add_footer(presentation, slide, deck, template, index, symbols)
-
-
-def _render_native_block(
-    slide: Any,
-    presentation: Any,
-    template: TemplatePackage,
-    block: TextBlock,
-    title_region: Region | None,
-    body_region: Region | None,
-    symbols: dict[str, Any],
-) -> None:
-    _add_text(slide, presentation, template, title_region, [block.title], "subtitle", symbols)
-    _add_text(slide, presentation, template, body_region, block.body, "body", symbols, bullet=len(block.body) > 1)
-
-
-def _render_native_metrics(
-    slide: Any,
-    presentation: Any,
-    template: TemplatePackage,
-    slide_spec: SlideSpec,
-    region: Region | None,
-    symbols: dict[str, Any],
-) -> None:
-    metrics = slide_spec.metrics
-    if not metrics or not region:
-        return
-    gap = 0.015
-    width = (region[2] - gap * (len(metrics) - 1)) / len(metrics)
-    for index, metric in enumerate(metrics):
-        card_region = (region[0] + index * (width + gap), region[1], width, region[3])
-        _add_card(slide, presentation, template, card_region, symbols)
-        inner = _inset(card_region, 0.025)
-        _add_text(slide, presentation, template, (inner[0], inner[1], inner[2], 0.10), [metric.value], "metric", symbols)
-        _add_text(slide, presentation, template, (inner[0], inner[1] + 0.12, inner[2], 0.07), [metric.label], "small", symbols)
-        if metric.delta:
-            _add_text(slide, presentation, template, (inner[0], inner[1] + 0.19, inner[2], 0.06), [metric.delta], "small", symbols)
-
-
-def _add_native_chart(
-    slide: Any,
-    presentation: Any,
-    template: TemplatePackage,
-    chart: ChartSpec,
-    region: Region | None,
-    symbols: dict[str, Any],
-) -> None:
-    if not region:
-        return
-    x, y, width, height = _emu_box(presentation, region)
-    chart_data = symbols["CategoryChartData"]()
-    chart_data.categories = list(chart.categories)
-    for series in chart.series:
-        chart_data.add_series(series.name, list(series.values))
-
-    if chart.type == "bar":
-        chart_type = symbols["XL_CHART_TYPE"].COLUMN_CLUSTERED
-    elif chart.type == "line":
-        chart_type = symbols["XL_CHART_TYPE"].LINE_MARKERS
-    else:
-        chart_type = symbols["XL_CHART_TYPE"].DOUGHNUT
-    chart_frame = slide.shapes.add_chart(chart_type, x, y, width, height, chart_data)
-    chart_obj = chart_frame.chart
-    chart_obj.has_title = False
-    chart_obj.has_legend = len(chart.series) > 1 or chart.type == "donut"
-    if chart_obj.has_legend:
-        chart_obj.legend.include_in_layout = False
-    if chart.type == "donut":
-        chart_obj.plots[0].hole_size = int(template.charts.get("donut", {}).get("hole_size", 58))
-    if chart.type == "bar":
-        chart_obj.plots[0].gap_width = int(template.charts.get("bar", {}).get("gap_width", 60))
-    _theme_native_chart(chart_obj, chart, template, symbols)
-
-
-def _theme_native_chart(
-    chart_obj: Any,
-    chart: ChartSpec,
-    template: TemplatePackage,
-    symbols: dict[str, Any],
-) -> None:
-    palette = _palette(template)
-    if chart.type == "donut":
-        for index, point in enumerate(chart_obj.series[0].points):
-            point.format.fill.solid()
-            point.format.fill.fore_color.rgb = _rgb_hex(palette[index % len(palette)], symbols)
-        return
-    for index, series in enumerate(chart_obj.series):
-        color = _rgb_hex(palette[index % len(palette)], symbols)
-        if chart.type == "line":
-            series.format.line.color.rgb = color
-            series.format.line.width = symbols["Pt"](float(template.charts.get("line", {}).get("width_pt", 2.25)))
-        else:
-            series.format.fill.solid()
-            series.format.fill.fore_color.rgb = color
-
-
-def _add_native_image(
-    slide: Any,
-    presentation: Any,
-    template: TemplatePackage,
-    slide_spec: SlideSpec,
-    region: Region | None,
-    symbols: dict[str, Any],
-) -> None:
-    if not region or not slide_spec.image or not slide_spec.image.path:
-        return
-    path = slide_spec.image.path
-    if not path.is_file():
-        raise RenderError(f"image not found: {path}")
-    x, y, width, height = _emu_box(presentation, region)
-    picture = slide.shapes.add_picture(str(path), 0, 0)
-    scale = min(width / picture.width, height / picture.height)
-    picture.width = int(picture.width * scale)
-    picture.height = int(picture.height * scale)
-    picture.left = x + int((width - picture.width) / 2)
-    picture.top = y + int((height - picture.height) / 2)
 
 
 def _html_slide(
@@ -419,53 +380,100 @@ def _html_slide_inner(
     template: TemplatePackage,
     index: int,
 ) -> str:
-    regions = _regions(template, slide.role)
     role = slide.role
     parts: list[str] = []
     if role in {"cover", "section"}:
-        parts.append(_html_text(regions.get("eyebrow"), slide.eyebrow or deck.subtitle, "eyebrow"))
-        parts.append(_html_title(regions.get("title"), slide.title))
-        parts.append(_html_body(regions.get("subtitle") or regions.get("body"), _body_lines(slide, include_subtitle=True), "subtitle"))
+        stack_class = "cover-stack" if role == "cover" else "section-stack"
+        content = [
+            _html_text(slide.eyebrow or deck.subtitle, "eyebrow"),
+            _html_title(slide.title),
+            _html_text(slide.subtitle, "subtitle"),
+            _html_lines(slide.body, "small cover-meta", as_list=False),
+        ]
+        parts.append(
+            f'<div class="slide-content {stack_class}">'
+            f'{"".join(part for part in content if part)}</div>'
+        )
     elif role == "statement":
-        parts.append(_html_title(regions.get("title"), slide.title))
-        parts.append(_html_body(regions.get("body"), _body_lines(slide, include_subtitle=True), "body"))
-    elif role in {"content", "close"}:
-        parts.append(_html_title(regions.get("title"), slide.title))
-        parts.append(_html_body(regions.get("body"), _body_lines(slide, include_subtitle=True), "body", as_list=len(slide.body) > 1))
-        if slide.takeaway and regions.get("aside"):
-            parts.append(_html_card(regions["aside"], f'<p class="small">{escape(slide.takeaway)}</p>'))
+        body = _html_lines(
+            _body_lines(slide, include_subtitle=True),
+            "body",
+            as_list=False,
+        )
+        parts.append(
+            f'<div class="slide-content statement-stack">'
+            f"{_html_title(slide.title)}{body}</div>"
+        )
+    elif role == "content":
+        parts.append(_html_header(slide))
+        body = _html_lines(
+            _body_lines(slide, include_subtitle=True),
+            "body",
+            as_list=len(slide.body) > 1,
+        )
+        aside = (
+            f'<aside class="card"><p class="small">{escape(slide.takeaway)}</p></aside>'
+            if slide.takeaway
+            else ""
+        )
+        grid_class = "content-grid" if aside else "content-grid single"
+        parts.append(
+            f'<div class="slide-content {grid_class}">'
+            f"<div>{body}</div>{aside}</div>"
+        )
+    elif role == "close":
+        body = _html_lines(
+            _body_lines(slide, include_subtitle=True),
+            "body",
+            as_list=len(slide.body) > 1,
+        )
+        parts.append(
+            f'<div class="slide-content close-stack">'
+            f"{_html_title(slide.title)}{body}</div>"
+        )
     elif role == "two-column":
-        parts.append(_html_title(regions.get("title"), slide.title))
-        for block, title_key, body_key in zip(_two_blocks(slide), ("left_title", "right_title"), ("left_body", "right_body")):
-            parts.append(_html_text(regions.get(title_key), block.title, "subtitle"))
-            parts.append(_html_body(regions.get(body_key), block.body, "body", as_list=len(block.body) > 1))
+        parts.append(_html_header(slide))
+        columns = "".join(_html_column(block) for block in _two_blocks(slide))
+        parts.append(f'<div class="slide-content two-column-grid">{columns}</div>')
     elif role == "comparison":
-        parts.append(_html_title(regions.get("title"), slide.title))
-        for block, key in zip(_comparison_blocks(slide), ("left_card", "right_card")):
-            body = f"<h2>{escape(block.title)}</h2>" + _html_lines(block.body, "body", as_list=len(block.body) > 1)
-            region = regions.get(key)
-            if region:
-                parts.append(_html_card(region, body))
+        parts.append(_html_header(slide))
+        cards = "".join(
+            '<article class="card">'
+            f"<h2>{escape(block.title)}</h2>"
+            f'{_html_lines(block.body, "body", as_list=len(block.body) > 1)}'
+            "</article>"
+            for block in _comparison_blocks(slide)
+        )
+        parts.append(f'<div class="slide-content comparison-grid">{cards}</div>')
     elif role == "metrics":
-        parts.append(_html_title(regions.get("title"), slide.title))
-        parts.append(_html_metrics(regions.get("metrics"), slide))
-        parts.append(_html_body(regions.get("body"), _body_lines(slide), "body"))
+        parts.append(_html_header(slide))
+        metrics = _html_metrics(slide)
+        body = _html_lines(_body_lines(slide), "body", as_list=len(slide.body) > 1)
+        parts.append(
+            '<div class="slide-content metrics-stack">'
+            f'<div class="metric-grid metrics-{len(slide.metrics)}">'
+            f"{metrics}</div>{body}</div>"
+        )
     elif role == "chart":
-        parts.append(_html_title(regions.get("title"), slide.title))
+        parts.append(_html_header(slide))
         if slide.chart:
-            parts.append(_html_region(regions.get("chart"), svg_chart(slide.chart, template)))
+            chart_body = f'<div class="chart-frame">{svg_chart(slide.chart, template)}</div>'
         else:
-            parts.append(_html_body(regions.get("chart"), _body_lines(slide), "body"))
+            chart_body = _html_lines(_body_lines(slide), "body", as_list=False)
         caption = slide.caption or (slide.chart.source if slide.chart else "")
-        parts.append(_html_text(regions.get("caption"), caption, "caption"))
+        parts.append(
+            '<div class="slide-content chart-stack">'
+            f"{chart_body}{_html_text(caption, 'caption')}</div>"
+        )
     elif role == "image":
-        parts.append(_html_title(regions.get("title"), slide.title))
-        if slide.image:
-            parts.append(_html_image(regions.get("image"), slide))
-        parts.append(_html_text(regions.get("caption"), slide.caption, "caption"))
+        parts.append(_html_header(slide))
+        parts.append(_html_images(slide))
     elif role == "quote":
-        parts.append(_html_text(regions.get("quote"), slide.quote or slide.title, "quote-text"))
-        parts.append(_html_text(regions.get("attribution"), slide.attribution, "small"))
+        parts.append(
+            '<div class="slide-content statement-stack">'
+            f'{_html_text(slide.quote or slide.title, "quote-text")}'
+            f'{_html_text(slide.attribution, "small")}</div>'
+        )
     footer = _html_footer(deck, index)
     if footer:
         parts.append(footer)
@@ -567,25 +575,29 @@ def _svg_open(width: int, height: int) -> str:
     return f'<svg class="chart-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img">'
 
 
-def _html_title(region: Region | None, text: str) -> str:
-    return _html_region(region, f"<h1>{escape(text)}</h1>")
-
-
-def _html_text(region: Region | None, text: str, class_name: str) -> str:
+def _html_title(text: str) -> str:
     if not text:
         return ""
-    return _html_region(region, f'<p class="{class_name}">{escape(text)}</p>')
+    units = sum(1.0 if ord(character) > 127 else 0.5 for character in text)
+    if units > 32:
+        length_class = " title-xlong"
+    elif units > 20:
+        length_class = " title-long"
+    else:
+        length_class = ""
+    return f'<h1 class="{length_class.strip()}">{escape(text)}</h1>'
 
 
-def _html_body(
-    region: Region | None,
-    lines: tuple[str, ...],
-    class_name: str,
-    as_list: bool = False,
-) -> str:
-    if not lines:
+def _html_text(text: str, class_name: str) -> str:
+    if not text:
         return ""
-    return _html_region(region, _html_lines(lines, class_name, as_list=as_list))
+    return f'<p class="{class_name}">{escape(text)}</p>'
+
+
+def _html_header(slide: SlideSpec) -> str:
+    eyebrow = _html_text(slide.eyebrow, "eyebrow")
+    subtitle = _html_text(slide.subtitle, "subtitle")
+    return f'<header class="slide-head">{eyebrow}{_html_title(slide.title)}{subtitle}</header>'
 
 
 def _html_lines(lines: tuple[str, ...], class_name: str, as_list: bool) -> str:
@@ -596,34 +608,49 @@ def _html_lines(lines: tuple[str, ...], class_name: str, as_list: bool) -> str:
     return f'<div class="{class_name}">{paragraphs}</div>'
 
 
-def _html_card(region: Region, body: str) -> str:
-    return _html_region(region, f'<div class="card">{body}</div>')
+def _html_column(block: TextBlock) -> str:
+    body = _html_lines(block.body, "body", as_list=len(block.body) > 1)
+    return (
+        '<article class="column-block">'
+        f"<h2>{escape(block.title)}</h2>{body}</article>"
+    )
 
 
-def _html_metrics(region: Region | None, slide: SlideSpec) -> str:
-    if not region or not slide.metrics:
+def _html_metrics(slide: SlideSpec) -> str:
+    if not slide.metrics:
         return ""
-    gap = 1.5
-    width = (100 - gap * (len(slide.metrics) - 1)) / len(slide.metrics)
     cards = []
-    for index, metric in enumerate(slide.metrics):
-        left = index * (width + gap)
+    for metric in slide.metrics:
         cards.append(
-            f'<div class="card" style="position:absolute;left:{left:.3f}%;top:0;width:{width:.3f}%;height:100%;">'
+            '<article class="card metric-card">'
             f'<div class="metric-value">{escape(metric.value)}</div>'
             f'<div class="metric-label">{escape(metric.label)}</div>'
             f'<div class="metric-delta">{escape(metric.delta)}</div>'
-            "</div>"
+            "</article>"
         )
-    return _html_region(region, "".join(cards))
+    return "".join(cards)
 
 
-def _html_image(region: Region | None, slide: SlideSpec) -> str:
-    if not region or not slide.image:
-        return ""
-    src = _image_source(slide.image.src, slide.image.path)
-    alt = escape(slide.image.alt or slide.title)
-    return _html_region(region, f'<img class="fit" src="{escape(src)}" alt="{alt}">')
+def _html_images(slide: SlideSpec) -> str:
+    panels = []
+    for image in slide.images:
+        if image is None:
+            continue
+        src = _image_source(image.src, image.path)
+        alt = escape(image.alt or image.label or slide.title)
+        label = _html_text(image.label, "small media-label")
+        panels.append(
+            f'<figure class="screenshot-frame" data-media-kind="{image.kind}">'
+            f'<img class="fit-{image.fit}" src="{escape(src)}" alt="{alt}" '
+            f'style="object-position:{escape(image.position)}">{label}</figure>'
+        )
+    count = len(panels)
+    caption = _html_text(slide.caption, "caption")
+    return (
+        '<div class="slide-content media-stack">'
+        f'<div class="media-grid panels-{count}">{"".join(panels)}</div>'
+        f"{caption}</div>"
+    )
 
 
 def _html_footer(deck: DeckSpec, index: int) -> str:
@@ -632,20 +659,6 @@ def _html_footer(deck: DeckSpec, index: int) -> str:
     left = escape(deck.footer.text)
     right = escape(str(index)) if deck.footer.page_numbers else ""
     return f'<div class="footer"><span>{left}</span><span>{right}</span></div>'
-
-
-def _html_region(region: Region | None, body: str) -> str:
-    if not region or not body:
-        return ""
-    return f'<div class="region" style="{_region_style(region)}">{body}</div>'
-
-
-def _region_style(region: Region) -> str:
-    x, y, width, height = region
-    return (
-        f"left:{x * 100:.3f}%;top:{y * 100:.3f}%;"
-        f"width:{width * 100:.3f}%;height:{height * 100:.3f}%;"
-    )
 
 
 def _image_source(src: str, path: Path | None) -> str:
@@ -689,23 +702,39 @@ def _css_font(name: str) -> str:
     return f'"{escaped}", sans-serif'
 
 
-def _regions(template: TemplatePackage, role: str) -> dict[str, Region]:
-    role_def = template.layouts.get("roles", {}).get(role)
-    if not isinstance(role_def, dict):
-        raise RenderError(f"template {template.name} has no layout role {role!r}")
-    raw_regions = role_def.get("regions", {})
-    if not isinstance(raw_regions, dict):
-        raise RenderError(f"template {template.name} role {role!r} has no regions")
-    regions: dict[str, Region] = {}
-    for name, value in raw_regions.items():
-        if not (
-            isinstance(value, list)
-            and len(value) == 4
-            and all(isinstance(item, (int, float)) for item in value)
-        ):
-            raise RenderError(f"invalid region {role}.{name} in template {template.name}")
-        regions[name] = (float(value[0]), float(value[1]), float(value[2]), float(value[3]))
-    return regions
+def _html_text_style(
+    template: TemplatePackage,
+    name: str,
+    default_size: str,
+    default_color: str,
+) -> str:
+    value = template.elements.get("text", {}).get(name, {})
+    font = str(value.get("font", "body"))
+    size = str(value.get("size", default_size))
+    color = str(value.get("color", default_color))
+    declarations = [
+        f"font-family: var(--font-{font});",
+        f"font-size: var(--size-{size});",
+        f"color: var(--color-{color});",
+    ]
+    if bool(value.get("bold", False)):
+        declarations.append("font-weight: 700;")
+    if bool(value.get("uppercase", False)):
+        declarations.append("text-transform: uppercase;")
+    if "letter_spacing" in value:
+        declarations.append(f"letter-spacing: {float(value['letter_spacing']):.3f}em;")
+    return " ".join(declarations)
+
+
+def _shape_color(
+    template: TemplatePackage,
+    shape: str,
+    property_name: str,
+    default_token: str,
+) -> str:
+    value = template.elements.get("shapes", {}).get(shape, {})
+    token = str(value.get(property_name, default_token))
+    return f"var(--color-{token})"
 
 
 def _body_lines(slide: SlideSpec, include_subtitle: bool = False) -> tuple[str, ...]:
@@ -749,23 +778,6 @@ def _palette(template: TemplatePackage) -> list[str]:
     return [_color(template, "accent"), _color(template, "accent_alt")]
 
 
-def _pptx_symbols() -> dict[str, Any]:
-    require_python_pptx()
-    from pptx.chart.data import CategoryChartData
-    from pptx.dml.color import RGBColor
-    from pptx.enum.chart import XL_CHART_TYPE
-    from pptx.enum.shapes import MSO_SHAPE
-    from pptx.util import Pt
-
-    return {
-        "CategoryChartData": CategoryChartData,
-        "MSO_SHAPE": MSO_SHAPE,
-        "Pt": Pt,
-        "RGBColor": RGBColor,
-        "XL_CHART_TYPE": XL_CHART_TYPE,
-    }
-
-
 def _clear_slides(presentation: Any) -> None:
     slide_id_list = presentation.slides._sldIdLst
     while len(slide_id_list):
@@ -774,175 +786,138 @@ def _clear_slides(presentation: Any) -> None:
         del slide_id_list[0]
 
 
-def _default_blank_layout(presentation: Any) -> Any:
+def _deck_base_url(deck: DeckSpec) -> str:
+    return str(deck.source_path.resolve().parent if deck.source_path else Path.cwd())
+
+
+def _render_pdf_pages(
+    pdf_path: Path,
+    output_dir: Path,
+    *,
+    scale: float,
+    filename_pattern: str = "slide-{index:03d}.png",
+) -> list[Path]:
+    pdfium = require_pdfium()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    document = pdfium.PdfDocument(str(pdf_path))
+    paths: list[Path] = []
+    try:
+        for index in range(len(document)):
+            page = document[index]
+            bitmap = page.render(scale=scale)
+            try:
+                image = bitmap.to_pil()
+                path = output_dir / filename_pattern.format(index=index + 1)
+                image.save(path, format="PNG")
+                paths.append(path)
+            finally:
+                bitmap.close()
+                page.close()
+    finally:
+        document.close()
+    if not paths:
+        raise RenderError("HTML rendering produced no pages")
+    return paths
+
+
+def _write_raster_pptx(
+    page_images: list[Path],
+    output_path: Path,
+    slide_size: tuple[float, float],
+    *,
+    slide_titles: tuple[str, ...],
+) -> None:
+    pptx = require_python_pptx()
+    presentation = pptx.Presentation()
+    _clear_slides(presentation)
+    presentation.slide_width = int(slide_size[0] * 914400)
+    presentation.slide_height = int(slide_size[1] * 914400)
+    blank_layout = _blank_layout(presentation)
+    for index, page_image in enumerate(page_images):
+        slide = presentation.slides.add_slide(blank_layout)
+        picture = slide.shapes.add_picture(
+            str(page_image),
+            0,
+            0,
+            width=presentation.slide_width,
+            height=presentation.slide_height,
+        )
+        title = slide_titles[index] if index < len(slide_titles) else f"Slide {index + 1}"
+        picture.name = title
+        picture._element.nvPicPr.cNvPr.set("descr", title)
+    presentation.save(str(output_path))
+
+
+def _blank_layout(presentation: Any) -> Any:
     for layout in presentation.slide_layouts:
         if "blank" in layout.name.lower() or len(layout.placeholders) == 0:
             return layout
     raise RenderError("the default presentation has no blank layout")
 
 
-def _add_background(
-    presentation: Any,
-    slide: Any,
-    template: TemplatePackage,
-    symbols: dict[str, Any],
-) -> None:
-    shape = slide.shapes.add_shape(
-        symbols["MSO_SHAPE"].RECTANGLE,
-        0,
-        0,
-        presentation.slide_width,
-        presentation.slide_height,
+def _write_contact_sheet(page_images: list[Path], output_path: Path) -> None:
+    from PIL import Image, ImageDraw
+
+    images = []
+    for path in page_images:
+        image = Image.open(path).convert("RGB")
+        image.thumbnail((480, 270), Image.Resampling.LANCZOS)
+        images.append(image)
+    try:
+        columns = 2 if len(images) <= 4 else 3
+        rows = math.ceil(len(images) / columns)
+        card_width = max(image.width for image in images)
+        card_height = max(image.height for image in images) + 28
+        gap = 20
+        sheet = Image.new(
+            "RGB",
+            (
+                columns * card_width + (columns + 1) * gap,
+                rows * card_height + (rows + 1) * gap,
+            ),
+            "#E8E6DF",
+        )
+        draw = ImageDraw.Draw(sheet)
+        for index, image in enumerate(images):
+            column = index % columns
+            row = index // columns
+            x = gap + column * (card_width + gap)
+            y = gap + row * (card_height + gap)
+            sheet.paste(image, (x, y))
+            draw.text((x, y + image.height + 6), f"{index + 1:02d}", fill="#333333")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        sheet.save(output_path, format="PNG")
+    finally:
+        for image in images:
+            image.close()
+
+
+def _slide_size_from_html(html: str) -> tuple[float, float]:
+    width = _meta_float(html, "inkwell-slide-width-in")
+    height = _meta_float(html, "inkwell-slide-height-in")
+    if width <= 0 or height <= 0:
+        raise RenderError("HTML slide dimensions must be positive")
+    return width, height
+
+
+def _meta_float(html: str, name: str) -> float:
+    match = re.search(
+        rf'<meta\s+name="{name}"\s+content="([^"]+)"\s*/?>',
+        html,
+        flags=re.IGNORECASE,
     )
-    shape.fill.solid()
-    shape.fill.fore_color.rgb = _rgb(template, "background", symbols)
-    shape.line.fill.background()
+    if not match:
+        raise RenderError(f"HTML design source is missing {name!r} metadata")
+    try:
+        return float(match.group(1))
+    except ValueError as exc:
+        raise RenderError(f"HTML metadata {name!r} must be numeric") from exc
 
 
-def _add_accent_rule(
-    presentation: Any,
-    slide: Any,
-    template: TemplatePackage,
-    symbols: dict[str, Any],
-) -> None:
-    height = _emu(float(template.elements.get("shapes", {}).get("accent_rule", {}).get("height_in", 0.04)))
-    shape = slide.shapes.add_shape(
-        symbols["MSO_SHAPE"].RECTANGLE,
-        0,
-        0,
-        presentation.slide_width,
-        height,
+def _slide_titles_from_html(html: str) -> tuple[str, ...]:
+    matches = re.findall(
+        r'<section\b[^>]*\baria-label="([^"]*)"[^>]*>',
+        html,
+        flags=re.IGNORECASE,
     )
-    shape.fill.solid()
-    shape.fill.fore_color.rgb = _rgb(template, "accent", symbols)
-    shape.line.fill.background()
-
-
-def _add_card(
-    slide: Any,
-    presentation: Any,
-    template: TemplatePackage,
-    region: Region,
-    symbols: dict[str, Any],
-) -> None:
-    x, y, width, height = _emu_box(presentation, region)
-    shape = slide.shapes.add_shape(symbols["MSO_SHAPE"].ROUNDED_RECTANGLE, x, y, width, height)
-    shape.fill.solid()
-    shape.fill.fore_color.rgb = _rgb(template, "surface", symbols)
-    shape.line.color.rgb = _rgb(template, "rule", symbols)
-
-
-def _add_text(
-    slide: Any,
-    presentation: Any,
-    template: TemplatePackage,
-    region: Region | None,
-    lines: tuple[str, ...] | list[str],
-    style_name: str,
-    symbols: dict[str, Any],
-    bullet: bool = False,
-) -> None:
-    clean_lines = tuple(line for line in lines if line)
-    if not region or not clean_lines:
-        return
-    x, y, width, height = _emu_box(presentation, region)
-    shape = slide.shapes.add_textbox(x, y, width, height)
-    text_frame = shape.text_frame
-    text_frame.clear()
-    text_frame.word_wrap = True
-    text_frame.margin_left = 0
-    text_frame.margin_right = 0
-    text_frame.margin_top = 0
-    text_frame.margin_bottom = 0
-    for index, line in enumerate(clean_lines):
-        paragraph = text_frame.paragraphs[0] if index == 0 else text_frame.add_paragraph()
-        paragraph.text = f"• {line}" if bullet else line
-        font = paragraph.font
-        font.name = _font_name(template, style_name)
-        font.size = symbols["Pt"](_font_size(template, style_name))
-        font.bold = _font_bold(template, style_name)
-        font.color.rgb = _rgb(template, _font_color(template, style_name), symbols)
-
-
-def _add_footer(
-    presentation: Any,
-    slide: Any,
-    deck: DeckSpec,
-    template: TemplatePackage,
-    index: int,
-    symbols: dict[str, Any],
-) -> None:
-    footer_default = bool(template.style.get("footer", {}).get("enabled_by_default", False))
-    if not (deck.footer.enabled or footer_default):
-        return
-    text = deck.footer.text
-    page = str(index) if deck.footer.page_numbers else ""
-    if text:
-        _add_text(slide, presentation, template, (0.07, 0.94, 0.60, 0.035), [text], "small", symbols)
-    if page:
-        _add_text(slide, presentation, template, (0.88, 0.94, 0.05, 0.035), [page], "small", symbols)
-
-
-def _font_name(template: TemplatePackage, style_name: str) -> str:
-    text_style = template.elements.get("text", {}).get(style_name, {})
-    font_key = text_style.get("font", "body")
-    return str(template.style.get("fonts", {}).get(font_key, "Aptos"))
-
-
-def _font_size(template: TemplatePackage, style_name: str) -> float:
-    if style_name == "metric":
-        size_key = "metric"
-    elif style_name == "quote":
-        size_key = "quote"
-    else:
-        text_style = template.elements.get("text", {}).get(style_name, {})
-        size_key = text_style.get("size", "body")
-    return float(template.style.get("type_scale", {}).get(size_key, 17))
-
-
-def _font_color(template: TemplatePackage, style_name: str) -> str:
-    if style_name == "metric":
-        return "accent"
-    if style_name == "quote":
-        return "text"
-    text_style = template.elements.get("text", {}).get(style_name, {})
-    return str(text_style.get("color", "text"))
-
-
-def _font_bold(template: TemplatePackage, style_name: str) -> bool:
-    text_style = template.elements.get("text", {}).get(style_name, {})
-    return bool(text_style.get("bold", style_name in {"title", "metric"}))
-
-
-def _rgb(template: TemplatePackage, key: str, symbols: dict[str, Any]) -> Any:
-    value = _color(template, key)
-    return _rgb_hex(value, symbols)
-
-
-def _rgb_hex(value: str, symbols: dict[str, Any]) -> Any:
-    value = value.lstrip("#")
-    if len(value) != 6:
-        value = "111111"
-    return symbols["RGBColor"](int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16))
-
-
-def _emu_box(presentation: Any, region: Region) -> tuple[int, int, int, int]:
-    return (
-        int(presentation.slide_width * region[0]),
-        int(presentation.slide_height * region[1]),
-        int(presentation.slide_width * region[2]),
-        int(presentation.slide_height * region[3]),
-    )
-
-
-def _emu(inches: float) -> int:
-    return int(inches * 914400)
-
-
-def _inset(region: Region, amount: float) -> Region:
-    return (
-        region[0] + amount,
-        region[1] + amount,
-        max(0.01, region[2] - amount * 2),
-        max(0.01, region[3] - amount * 2),
-    )
+    return tuple(unescape(title) for title in matches)

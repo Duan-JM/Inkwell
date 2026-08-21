@@ -10,7 +10,14 @@ from typing import Any
 
 from .model import BriefError, load_brief
 from .pptxlib import DependencyError
-from .renderers import RenderError, render_deck
+from .renderers import (
+    RenderError,
+    render_deck,
+    render_html,
+    render_pdf_from_html_file,
+    render_pptx_from_html_file,
+    render_preview_from_html_file,
+)
 from .templates import TemplateError, inspect_pptx, list_templates, resolve_template
 from .verify import VerificationError, verify_artifact
 
@@ -23,6 +30,10 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_list_templates(args)
         if args.command == "inspect":
             return _cmd_inspect(args)
+        if args.command == "design":
+            return _cmd_design(args)
+        if args.command == "export":
+            return _cmd_export(args)
         if args.command == "build":
             return _cmd_build(args)
         if args.command == "verify":
@@ -37,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pptx.py",
-        description="Build and verify Inkwell slide decks across PPTX, HTML, PDF, and Marp.",
+        description="Design slides as HTML, then export PDF or image-based PPTX.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -49,9 +60,34 @@ def _parser() -> argparse.ArgumentParser:
     inspect_parser.add_argument("--template-manifest", type=Path, help="Explicit Inkwell manifest")
     inspect_parser.add_argument("--json", action="store_true", help="Print stable JSON")
 
-    build_parser = subparsers.add_parser("build", help="Build a deck from a JSON brief")
+    design_parser = subparsers.add_parser(
+        "design",
+        help="Create editable HTML plus page visuals and a contact sheet",
+    )
+    design_parser.add_argument("brief", type=Path, help="brief.json path")
+    design_parser.add_argument("--template", required=True, help="Built-in style or template directory")
+    design_parser.add_argument("--output", required=True, type=Path, help="Canonical .html design path")
+    design_parser.add_argument("--template-manifest", type=Path, help="Explicit Inkwell manifest")
+
+    export_parser = subparsers.add_parser(
+        "export",
+        help="Export an approved HTML design to PDF or image-based PPTX",
+    )
+    export_parser.add_argument("design", type=Path, help="Approved Inkwell .html design")
+    export_parser.add_argument("--format", required=True, choices=("pdf", "pptx"))
+    export_parser.add_argument("--output", required=True, type=Path, help="Output artifact path")
+    export_parser.add_argument("--no-verify", action="store_true", help="Skip post-export verification")
+
+    build_parser = subparsers.add_parser(
+        "build",
+        help="Compatibility command: build one format directly from a JSON brief",
+    )
     build_parser.add_argument("brief", type=Path, help="brief.json path")
-    build_parser.add_argument("--template", required=True, help="Built-in style name or .pptx path")
+    build_parser.add_argument(
+        "--template",
+        required=True,
+        help="Built-in style, template directory, or manifest-backed .pptx path",
+    )
     build_parser.add_argument("--format", required=True, choices=("pptx", "html", "pdf", "marp"))
     build_parser.add_argument("--output", required=True, type=Path, help="Output artifact path")
     build_parser.add_argument("--template-manifest", type=Path, help="Explicit Inkwell manifest")
@@ -103,6 +139,46 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         print("Warnings:")
         for warning in report["warnings"]:
             print(f"  - {warning}")
+    return 0
+
+
+def _cmd_design(args: argparse.Namespace) -> int:
+    if args.output.suffix.lower() not in {".html", ".htm"}:
+        raise RenderError("design output must use an .html or .htm suffix")
+    deck = load_brief(args.brief)
+    template = resolve_template(args.template, "html", args.template_manifest)
+    render_html(deck, template, args.output)
+    verification = verify_artifact(args.output, deck)
+    preview_path = args.output.with_name(f"{args.output.stem}.preview.png")
+    visual_dir = render_preview_from_html_file(args.output, preview_path)
+    print(f"OK: designed HTML deck at {args.output} ({verification['slides']} slides)")
+    print(f"Preview: {preview_path}")
+    print(f"Page visuals: {visual_dir}")
+    print(
+        "Review each page for clipping/overlap, readable screenshot labels, "
+        "title/body wrapping, alignment, density, and font consistency."
+    )
+    return 0
+
+
+def _cmd_export(args: argparse.Namespace) -> int:
+    expected_suffix = f".{args.format}"
+    if args.output.suffix.lower() != expected_suffix:
+        raise RenderError(
+            f"{args.format} export output must use a {expected_suffix} suffix"
+        )
+    verify_artifact(args.design)
+    if args.format == "pdf":
+        render_pdf_from_html_file(args.design, args.output)
+    else:
+        render_pptx_from_html_file(args.design, args.output)
+    verification: dict[str, Any] | None = None
+    if not args.no_verify:
+        verification = verify_artifact(args.output)
+    message = f"OK: exported {args.format} deck at {args.output}"
+    if verification:
+        message += f" ({verification['slides']} slides)"
+    print(message)
     return 0
 
 

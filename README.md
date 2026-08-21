@@ -14,7 +14,7 @@ that fits the request instead of mixing every concern into one oversized prompt.
 | Skill | Use it for |
 |---|---|
 | `draft` | Turn an incomplete idea into an approved, production-ready document brief |
-| `pptx` | Produce PowerPoint, HTML, PDF, or Marp slide decks from one template system |
+| `pptx` | Design slides once as HTML, then distribute them as PDF or PowerPoint |
 | `word` | Produce a polished, editable Word document |
 | `check` | Verify content coverage, design consistency, layout, and deliverables |
 | `diagnose` | Find the root cause of rendering, pagination, font, or export problems |
@@ -47,31 +47,32 @@ Skills trigger from natural-language requests. You can also name one explicitly:
 
 ```text
 Use draft to turn these notes into a 10-slide product review brief.
-Use pptx to build the approved deck as an editable PowerPoint.
-Use pptx to build this slide brief as standalone HTML.
-Use pptx to export the deck as a WeasyPrint PDF.
-Use pptx to generate Marp Markdown and CSS.
+Use pptx to design this brief as an editable HTML deck.
+Use pptx to export the approved HTML as PDF and PowerPoint.
+Use pptx to generate Marp Markdown and CSS when Markdown slides are required.
 Use word to format this proposal as a client-ready DOCX.
 Use check to compare the final files with the approved brief.
 Use diagnose to find why the exported PDF has an extra blank page.
 ```
 
 `draft` is the recommended entry point when audience, format, content structure, or
-visual requirements are still unclear. `pptx` chooses the requested slide path:
-native editable PPTX for PowerPoint editing, standalone HTML for browser delivery,
-HTML/WeasyPrint for PDF fidelity, and Marp Markdown plus CSS for Markdown slide
-workflows. `word` should produce editable source files, not only previews. `check`
-reports evidence and blockers without silently rewriting the artifact. `diagnose`
-proves a cause before proposing a fix.
+visual requirements are still unclear. `pptx` creates one editable standalone HTML
+design, full-size PNGs for every page, and a contact-sheet preview. After
+page-by-page review, the same HTML exports to PDF via WeasyPrint or to a visually
+identical, image-based PowerPoint. Marp remains an explicit compatibility path
+for Markdown slide workflows. `word` should produce editable source files, not
+only previews. `check` reports evidence and blockers without silently rewriting
+the artifact. `diagnose` proves a cause before proposing a fix.
 
 The PPTX skill CLI is available for deterministic builds:
 
 ```bash
 python3 -m pip install -r skills/pptx/requirements.txt
 python3 skills/pptx/scripts/pptx.py list-templates
-python3 skills/pptx/scripts/pptx.py build brief.json --template editorial --format pptx --output deck.pptx
-python3 skills/pptx/scripts/pptx.py build brief.json --template business --format html --output deck.html
-python3 skills/pptx/scripts/pptx.py build brief.json --template technical --format pdf --output deck.pdf
+python3 skills/pptx/scripts/pptx.py design brief.json --template business --output deck.html
+python3 skills/pptx/scripts/pptx.py export deck.html --format pdf --output deck.pdf
+python3 skills/pptx/scripts/pptx.py export deck.html --format pptx --output deck.pptx
+# Compatibility command:
 python3 skills/pptx/scripts/pptx.py build brief.json --template editorial --format marp --output deck.md
 ```
 
@@ -81,8 +82,12 @@ python3 skills/pptx/scripts/pptx.py build brief.json --template editorial --form
 python3 -m pip install -r requirements.txt
 make regenerate       # rebuild plugin mirrors and marketplace metadata
 make test             # validate skills, generated files, and scripts
+make visual           # render three HTML decks, page PNGs, and contact sheets
 make package          # create dist/inkwell.zip
 ```
+
+The CI check uploads the generated HTML files, full-size page PNGs, and contact
+sheets as the `inkwell-visual-previews` artifact for visual review.
 
 Source files live under `skills/`. Files under `plugins/inkwell/` and marketplace
 metadata are generated; do not edit them directly.
